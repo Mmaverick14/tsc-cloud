@@ -760,3 +760,180 @@ setInterval(function(){
   }catch(e){console.error('wiki',e);}
 },1500);
 })();
+
+/* ═══════════════════════════════════════════════════════
+   4) WIKI — GENERÁTOR TEXTU (návody, jak co zapisovat)
+   ═══════════════════════════════════════════════════════ */
+(function(){
+'use strict';
+function $(id){return document.getElementById(id);}
+var KEY='wiki',CFG='wikiCfg',CAT='Návody';
+
+/* ── šablony: name, icon, where, fields[[pole, jak vyplnit, příklad]], rules[], example ── */
+var T=[
+{k:'report',n:'Hlášení',i:'📄',where:'Člen → Hlášení',
+ f:[['Text hlášení','Napiš věcně, co chceš vedení sdělit: co se stalo, kdy, kdo byl u toho. Můžeš vložit hotovou šablonu z rozbalovátka nad polem.','Dnes ve 20:15 jsme na Vinewoodu narazili na cizí gang, bez střelby.'],
+    ['Označení lidí','Volitelně vyber lidi, kteří dostanou ping na Discordu.','Vedení']],
+ r:['Piš konkrétně, ne „něco se stalo“.','Uveď čas, místo a jména.','Neposílej stejné hlášení dvakrát.'],
+ x:'Hlášení od {jmeno}\nKdy: dnes 20:15\nKde: Vinewood\nCo se stalo: potkali jsme cizí gang, nikdo nestřílel, odjeli jsme.\nCo navrhuji: příště hlídat z dálky.'},
+{k:'heist',n:'Heist report',i:'💎',where:'Člen → Heisty',
+ f:[['Cíl','Vyber kategorii (Banka, Obchod…). U „Jiné“ je upřesnění povinné.','Banka — Fleeca Vinewood'],
+    ['Parta','Vyber VŠECHNY, kdo jeli. Počet lidí se spočítá sám.','{jmeno}, Karel, Petr'],
+    ['Loot','Nepíše se ručně. Klikni na „🧮 ROZDĚLIT LOOT“, zadej částku a rozdělení se doplní samo. Bez něj nejde report odeslat.','$120 000 — rozdělení …'],
+    ['Ujeli?','Ano / Ne.','Ano'],
+    ['Popis průběhu','Chronologicky: příjezd, vniknutí, průběh, útěk, co se pokazilo.','Přijeli jsme v 21:00, hacker otevřel trezor za 3 min, policie dorazila při odjezdu.']],
+ r:['Report píše ten, kdo akci vedl.','Odešli ho hned po akci.','Do popisu patří i to, co se nepovedlo.'],
+ x:'Cíl: Banka — Fleeca Vinewood\nParta: {jmeno}, Karel, Petr\nLoot: přes kalkulačku (🧮)\nUjeli: Ano\nPrůběh: příjezd 21:00, vniknutí zadním vchodem, hacker 3 min, odjezd při příjezdu policie, útěk přes Sandy Shores.'},
+{k:'excuse',n:'Omluvenka',i:'📝',where:'Člen → Omluvenky',
+ f:[['Datum OD','První den nepřítomnosti.','24. 12. 2026'],
+    ['Datum DO','Poslední den. Délka se doplní sama.','27. 12. 2026'],
+    ['Akce / důvod nepřítomnosti','Na co se omlouváš.','Vánoční svátky, schůzka'],
+    ['Důvod','Stručně a pravdivě.','Rodina, nebudu u PC'],
+    ['Poznámka','Volitelné.','Ozvu se po návratu']],
+ r:['Posílej předem, ne zpětně.','Schválená omluvenka na 4+ dnů v týdnu = dovolená, ten týden neplatíš příspěvek.','Omluvený člen nedostává varování o neaktivitě.'],
+ x:'Od: 24. 12. – Do: 27. 12.\nAkce: nepřítomnost (svátky)\nDůvod: rodinná dovolená\nDélka: 4 dny (doplní se samo)\nPoznámka: po návratu se ozvu.'},
+{k:'income',n:'Příjem do kasy ($)',i:'💰',where:'Člen → Finance → $ Dolary → Nahlásit příjem',
+ f:[['Částka','Celé číslo v dolarech, kolik jsi vydělal pro frakci.','15000'],
+    ['Zdroj','Vyber chip (droga ze skladu, Zakázka, Loupež, Jiné).','Zakázka'],
+    ['Poznámka','Volitelné: komu, za co.','Zakázka pro Karla']],
+ r:['Vedení příjem potvrdí, teprve pak se počítá do kasy.','Není to týdenní příspěvek.','Stav vidíš v „Mé nahlášené příjmy“.'],
+ x:'Částka: $15 000\nZdroj: Zakázka\nPoznámka: zakázka, odevzdáno {jmeno}'},
+{k:'fee',n:'Týdenní příspěvek',i:'💵',where:'Člen → Finance → Příspěvek',
+ f:[['Platba na bankovní účet','Pošli peníze na účet frakce (číslo je v kartě nahoře).','—'],
+    ['Poznámka k platbě','Napiš PŘESNĚ: Přezdívka - WXX (číslo týdne). Kopíruj tlačítkem.','{jmeno} - W49'],
+    ['Potvrzení','Po platbě klikni na „Zaplatil jsem“.','—']],
+ r:['Splatnost je vždy v den nastavený vedením.','Při dovolené se neplatí.','Neplatiče vedení připomíná na Discordu.'],
+ x:'1) Pošli příspěvek na účet frakce\n2) Do poznámky: {jmeno} - W49\n3) Klikni „Zaplatil jsem“.'},
+{k:'peso',n:'Vklad / výběr pesos',i:'₱',where:'Člen → Finance → ₱ Pesos',
+ f:[['Vklad / Výběr','Přepínač nahoře.','Výběr'],
+    ['Částka','Počet pesos.','5000'],
+    ['Kategorie','Prodej, Zakázka, Nákup, Výplata, Převod, Jiné.','Nákup'],
+    ['Důvod','Povinný u výběru (min. 3 znaky).','Nákup surovin na výrobu']],
+ r:['U výběru bez důvodu se zápis neuloží.','Smazat zápis smí autor nebo vedení.'],
+ x:'Typ: Výběr\nČástka: 5 000 ₱\nKategorie: Nákup\nDůvod: nákup surovin na výrobu'},
+{k:'req',n:'Žádost o peníze',i:'🙏',where:'Člen → Žádost o peníze',
+ f:[['Částka','Kolik $ potřebuješ.','8000'],
+    ['Důvod','Na co peníze potřebuješ — vedení podle toho rozhoduje.','Oprava auta po heistu']],
+ r:['Vedení schválí nebo zamítne, výsledek se ti ukáže jako upozornění.','Piš konkrétně a bez přehánění.'],
+ x:'Částka: $8 000\nDůvod: oprava boosting auta po heistu, faktura k dispozici.'},
+{k:'boost',n:'Boosting vozidlo',i:'🚗',where:'Člen → Boosting → + Přidat',
+ f:[['Název auta','Přesný název modelu.','Elegy Retro'],
+    ['Tier','D, C, B, A, A+, S, S+.','A'],
+    ['Max rychlost / Handling','Čísla z tabulky.','140 MP/H'],
+    ['Cena','Hodnota v $.','45000'],
+    ['Lokace','Kde jsi auto našel. Když auto už existuje, přidá se jen nová lokace.','Vinewood Hills'],
+    ['Backup','Zaškrtni, pokud je potřeba.','Ne'],
+    ['Potřebné itemy','Vyber ze skladu nebo napiš vlastní + počet.','2× Lockpick'],
+    ['Fotky','Až 3 odkazy (Fivemanage/Discord).','https://…']],
+ r:['Duplicitní auto se stejným tierem nezakládej.','Upravit nebo smazat smí autor a vedení.'],
+ x:'Auto: Elegy Retro (Tier A)\nRychlost: 140 MP/H, cena $45 000\nLokace: Vinewood Hills\nBackup: Ne\nItemy: 2× Lockpick'},
+{k:'wh',n:'Sklad — vzít / vložit',i:'📦',where:'Člen → Sklad',
+ f:[['Položka','Vyhledej a vyber.','Náboje krátké'],
+    ['Množství','Kolik kusů.','5'],
+    ['Jméno','Kdo si bere / vkládá (výchozí jsi ty).','{jmeno}']],
+ r:['⚠ Ve skladu musí vždy zůstat minimálně 1 kus každé položky — poslední kus nikdy nebrat!','Nová položka: tlačítko „Nová položka“, foto jde doplnit později.','Docházející položky svítí žlutě, došlé červeně.'],
+ x:'Akce: Vzít\nPoložka: Náboje krátké\nMnožství: 5\nJméno: {jmeno}'},
+{k:'xtc',n:'Prodej extáze',i:'🧪',where:'Člen → Prodej extáze',
+ f:[['Počet sáčků','Kolik sáčků jsi dostal k prodeji.','10'],
+    ['Cena pro skupinu','Výchozí cena za sáček (mění jen oprávnění).','$900'],
+    ['Celkem získáno','Kolik jsi za prodej celkem dostal.','$12000']],
+ r:['Skupině jde sáčky × cena, zbytek je tvůj.','Je-li zbytek záporný, vyděláváš míň než cena skupině.'],
+ x:'Sáčků: 10 × $900 = skupina $9 000\nZískáno celkem: $12 000\nPro sebe: $3 000'},
+{k:'drug',n:'Prodej drog',i:'💊',where:'Člen → Prodej drog',
+ f:[['Droga','Vyber ze skladu nebo napiš vlastní.','Tráva'],
+    ['Množství','Kusy nebo gramy.','50'],
+    ['Celkem získáno ($)','Povinné — kolik jsi dostal celkem.','$5000'],
+    ['Poznámka','Komu, kde (volitelné).','Sandy Shores']],
+ r:['Podíl frakce se ti odečte automaticky podle nastavení Mastermindu.'],
+ x:'Droga: Tráva\nMnožství: 50\nCelkem získáno: $5 000\nPoznámka: Sandy Shores'},
+{k:'vyroba',n:'Výroba extáze (várka)',i:'🧪',where:'Člen → Výroba',
+ f:[['Tabulka nákladů','Kontrola cen za kus a počtu kusů na JEDNU várku.','—'],
+    ['Várek / Tabletek','1 várka = 250 tablet, počet tablet se dopočítá.','250'],
+    ['Poznámka','Volitelné.','Dopolední várka']],
+ r:['Po zápisu uvidíš cenu za tabletu, za sáček (5 tbl) a zisk.'],
+ x:'Várek: 1 (250 tablet)\nSáčků: 50\nPoznámka: dopolední várka'},
+{k:'board',n:'Oznámení / OOC',i:'📣',where:'Admin → Oznámení / člen s právem → OOC',
+ f:[['Nadpis','Krátký a jasný.','Změna vysílaček'],
+    ['Obsah','Označení hráče pomocí @jméno.','@Karel nová frekvence je v Radiu'],
+    ['Typ','INFO, VAROVÁNÍ, URGENTNÍ, POTVRDIT (člen musí přečtení potvrdit).','POTVRDIT']],
+ r:['Přílohy jako odkazy na fotky (max 6).','Ping na roli Member jen když je opravdu potřeba.'],
+ x:'Nadpis: Změna vysílaček\nTyp: POTVRDIT\nObsah: Od dneška se frekvence mění ve 15:00 a 17:00.'},
+{k:'esc',n:'Úniková cesta (vedení)',i:'🛣',where:'Člen → Únikovky (zapisuje vedení)',
+ f:[['Název','Co za útěk.','Fleeca Vinewood — trasa A'],
+    ['Lokace / Typ','Oblast a typ útěku (Auto, Motorka, Pěšky…).','Vinewood, Auto'],
+    ['Popis','Kudy jet, kde zabočit, kde se schovat. Dá se formátovat.','Z banky doleva, tunel pod mostem, garáž.'],
+    ['Fotky','Odkazy na fotky trasy.','https://…']],
+ r:['Piš krok za krokem.','Fotky pomůžou víc než dlouhý text.'],
+ x:'Název: Fleeca Vinewood — trasa A\nTyp: Auto\n1. Z banky doleva\n2. Tunel pod mostem\n3. Garáž za čerpací stanicí.'}
+];
+
+function me(){return getMember();}
+function nameOf(){var m=me();return m?(m.displayName||'Jméno'):'Jméno';}
+function canEdit(){var m=me();if(!m)return false;var c=DB.get(CFG)||{},ids=Array.isArray(c.ids)?c.ids:[];return isAdmin()||ids.indexOf(m.id)!==-1;}
+function fill(s){return String(s).replace(/\{jmeno\}/g,nameOf());}
+
+function genText(t){
+  var L=[t.i+' '+t.n.toUpperCase(),'Kde: '+t.where,'','JAK VYPLNIT:'];
+  t.f.forEach(function(f,i){L.push((i+1)+'. '+f[0]+' — '+fill(f[1])+(f[2]&&f[2]!=='—'?' (např. '+fill(f[2])+')':''));});
+  L.push('','PRAVIDLA:');t.r.forEach(function(r){L.push('• '+r);});
+  L.push('','PŘÍKLAD:',fill(t.x));
+  return L.join('\n');
+}
+function genHtml(t){
+  function e(s){return esc(fill(s)).replace(/<br>/g,' ');}
+  return '<h2>'+e(t.i+' '+t.n)+'</h2><p><b>Kde:</b> '+e(t.where)+'</p>'+
+    '<h3>Jak vyplnit</h3><ol>'+t.f.map(function(f){return '<li><b>'+e(f[0])+'</b> — '+e(f[1])+(f[2]&&f[2]!=='—'?' <i>(např. '+e(f[2])+')</i>':'')+'</li>';}).join('')+'</ol>'+
+    '<h3>Pravidla</h3><ul>'+t.r.map(function(r){return '<li>'+e(r)+'</li>';}).join('')+'</ul>'+
+    '<h3>Příklad</h3><pre>'+esc(fill(t.x)).replace(/<br>/g,'\n')+'</pre>';
+}
+
+function open(){
+  var old=$('wkGenOv');if(old){old.remove();return;}
+  var cur=0;
+  var ov=document.createElement('div');ov.id='wkGenOv';ov.className='modal-ov';
+  ov.setAttribute('role','dialog');ov.setAttribute('aria-modal','true');
+  ov.innerHTML='<div class="modal-box" style="max-width:680px;width:94vw;max-height:92vh;display:flex;flex-direction:column">'+
+    '<div class="modal-title">🧾 GENERÁTOR TEXTU</div>'+
+    '<div class="field-group"><label class="fl">CO CHCEŠ ZAPISOVAT?</label><div class="iw"><span class="ip">&gt;_</span><select id="wkGenSel">'+
+      T.map(function(t,i){return '<option value="'+i+'">'+t.i+' '+esc(t.n)+'</option>';}).join('')+'</select></div></div>'+
+    '<div id="wkGenOut" style="margin-top:.8rem;overflow-y:auto;white-space:pre-wrap;padding:.8rem 1rem;background:var(--surf);border:1px solid var(--border);color:var(--textb);font-size:.95rem;line-height:1.6"></div>'+
+    '<div class="modal-ftr"><button class="btn-acc small" id="wkGenCp">📋 KOPÍROVAT</button>'+
+    (canEdit()?'<button class="btn-ghost small" id="wkGenSv">💾 ULOŽIT DO WIKI</button>':'')+
+    '<button class="btn-ghost small" id="wkGenX">ZAVŘÍT</button></div></div>';
+  document.body.appendChild(ov);
+  function show(){cur=+$('wkGenSel').value||0;$('wkGenOut').textContent=genText(T[cur]);}
+  function close(){document.removeEventListener('keydown',key,true);ov.remove();}
+  function key(e){if(e.key==='Escape'){e.stopPropagation();close();}}
+  document.addEventListener('keydown',key,true);
+  $('wkGenSel').onchange=show;show();
+  $('wkGenX').onclick=close;
+  ov.addEventListener('mousedown',function(e){if(e.target===ov)close();});
+  $('wkGenCp').onclick=function(){window.rxCopy(genText(T[cur]),'Návod zkopírován ✓');};
+  var sv=$('wkGenSv');
+  if(sv)sv.onclick=async function(){
+    var m=me();if(!m||!canEdit())return;
+    var t=T[cur],title='Jak zapsat: '+t.n,html=genHtml(t),info={};
+    try{
+      await window.rxCas(KEY,function(a){
+        var p=a.filter(function(x){return x.title===title;})[0];
+        if(p){p.html=html;p.cat=CAT;p.edited=nowStr();p.editedBy=m.displayName;p.rev=(p.rev||0)+1;info.upd=true;}
+        else{a.push({id:uid(),title:title,cat:CAT,html:html,by:m.id,byName:m.displayName,date:nowStr(),ts:Date.now(),rev:1,pin:false});}
+        return a;
+      });
+    }catch(e){console.error(e);toast('Uložení se nepovedlo','error');return;}
+    addLog('wiki',m.displayName+(info.upd?' aktualizoval':' vytvořil')+' wiki návod "'+title+'".',{noDiscord:true});
+    toast(info.upd?'Wiki stránka aktualizována ✓':'Uloženo do wiki ✓','success');
+  };
+}
+
+/* tlačítko do lišty wiki (člen i admin) */
+setInterval(function(){
+  if(document.hidden||!me())return;
+  ['wkBarM','wkBarA'].forEach(function(id){
+    var bar=$(id);if(!bar||bar.querySelector('[data-wkgen]'))return;
+    var b=document.createElement('button');b.type='button';b.className='btn-ghost small';b.setAttribute('data-wkgen','1');
+    b.textContent='🧾 GENERÁTOR TEXTU';b.onclick=open;bar.appendChild(b);
+  });
+},1200);
+window.wkGenOpen=open;
+})();
