@@ -11999,3 +11999,301 @@ function renderPanel(){
     '<div class="rx-hint" style="margin:.6rem 0 0">Aktivita = člen má otevřený web. Kdo má schválenou omluvenku na dnešek, se nehlídá. Webhook a roli pro ping nastavíš v Nastavení → Discord po sekcích → „Neaktivita členů“ (prázdné = hlavní webhook). Kontrola běží, když je někdo přihlášený.</div>';
 }
 })();
+
+/* ===== DARKCHAT: generátor místností ===== */
+(function(){
+'use strict';
+function $(id){return document.getElementById(id);}
+function arr(a){return Array.isArray(a)?a:[];}
+
+if(!SECTIONS.some(function(x){return x.key==='darkchat';}))SECTIONS.push({key:'darkchat',label:'DarkChat — jen vlastní webhook, bez něj se neposílá'});
+LOG_ICONS.darkchat='🕶';LOG_LABELS.darkchat='DARKCHAT';
+if(typeof MENU_GROUPS!=='undefined')MENU_GROUPS.darkchat='B';
+
+/* ── data a oprávnění ── */
+function rooms(){return arr(DB.get('dc_rooms'));}
+function cfg(){var c=DB.get('dc_cfg')||{};return {pos:arr(c.pos),mem:arr(c.mem),by:c.by||'',date:c.date||''};}
+function canUse(){
+  var m=getMember();if(!m||m.panic)return false;
+  if(isAdmin())return true;
+  var c=cfg();return c.pos.indexOf(m.position)!==-1||c.mem.indexOf(m.id)!==-1;
+}
+function canEdit(r){var m=getMember();return !!m&&(isAdmin()||r.byId===m.id);}
+
+/* ── generátor (crypto) ── */
+var WORDS=['shadow','ghost','raven','wolf','viper','cobra','night','black','silent','storm','iron','ember','phantom','falcon','onyx','cipher','nova','zero','delta','echo','crow','void','smoke','dagger','rogue','omega','noir','hydra','venom','blade'];
+var AL='abcdefghjkmnpqrstuvwxyz',AU='ABCDEFGHJKMNPQRSTUVWXYZ',DG='23456789',SY='!@#$%&*?';
+function rnd(n){var a=new Uint32Array(1),lim=Math.floor(4294967296/n)*n;do{crypto.getRandomValues(a);}while(a[0]>=lim);return a[0]%n;}
+function pick(s){return s[rnd(s.length)];}
+function genName(style,prefix){
+  var n;
+  if(style==='rand'){n='';for(var i=0;i<8;i++)n+=pick(AL+DG);}
+  else if(style==='two')n=pick(WORDS)+'_'+pick(WORDS);
+  else n=pick(WORDS)+'_'+(1000+rnd(9000));
+  prefix=String(prefix||'').trim().replace(/\s+/g,'_');
+  return (prefix?prefix+'_':'')+n;
+}
+function genPass(type,len){
+  len=Math.min(32,Math.max(4,parseInt(len,10)||8));
+  if(type==='pin'){var p='';for(var i=0;i<len;i++)p+=pick('0123456789');return p;}
+  var set=type==='strong'?AL+AU+DG+SY:AL+AU+DG,c=[pick(AL),pick(AU),pick(DG)];
+  if(type==='strong')c.push(pick(SY));
+  while(c.length<len)c.push(pick(set));
+  for(var j=c.length-1;j>0;j--){var k=rnd(j+1),t=c[j];c[j]=c[k];c[k]=t;}
+  return c.slice(0,len).join('');
+}
+function copyTxt(txt,msg){
+  txt=String(txt||'');if(!txt)return;
+  function ok(){toast(msg||'Zkopírováno ✓','success');}
+  function fb(){var t=document.createElement('textarea');t.value=txt;t.style.cssText='position:fixed;opacity:0';document.body.appendChild(t);t.select();try{document.execCommand('copy');ok();}catch(e){}t.remove();}
+  if(navigator.clipboard&&navigator.clipboard.writeText)navigator.clipboard.writeText(txt).then(ok,fb);else fb();
+}
+
+/* ── styl ── */
+if(!$('dcCss')){
+  var st=document.createElement('style');st.id='dcCss';
+  st.textContent=
+   '.dc-wrap{padding:0 0 2.5rem}'+
+   '.dc-stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:.6rem;margin:1rem 1.2rem}'+
+   '.dc-gen{display:flex;gap:.4rem;align-items:center}.dc-gen .iw{flex:1;min-width:0}'+
+   '.dc-opts{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:.6rem;margin:.2rem 0 .8rem}'+
+   '.dc-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:.7rem;margin:0 1.2rem}'+
+   '.dc-card{padding:1rem 1.1rem;background:var(--card);border:1px solid var(--border);border-left:3px solid var(--acc)}'+
+   '.dc-top{display:flex;justify-content:space-between;gap:.5rem;align-items:flex-start}'+
+   '.dc-nm{font:700 1.15rem ui-monospace,Menlo,Consolas,monospace!important;color:var(--acc);word-break:break-all}'+
+   '.dc-tag{font-size:.62rem;font-weight:600;letter-spacing:.12em;text-transform:uppercase;padding:.08rem .45rem;border:1px solid var(--acc-dim);color:var(--acc);white-space:nowrap}'+
+   '.dc-pw{margin:.5rem 0;display:flex;align-items:center;gap:.5rem;flex-wrap:wrap}'+
+   '.dc-pw code{font:700 1rem ui-monospace,Menlo,Consolas,monospace!important;padding:.2rem .6rem;background:var(--surf);border:1px dashed var(--brite);color:var(--textb);word-break:break-all}'+
+   '.dc-note{font-size:.85rem;color:var(--text);margin:.3rem 0}'+
+   '.dc-by{font-size:.72rem;color:var(--muted);letter-spacing:.05em}'+
+   '.dc-act{display:flex;gap:.3rem;flex-wrap:wrap;margin-top:.6rem}'+
+   '.dc-sent{color:var(--green)}'+
+   '.dc-acc{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:.3rem .8rem;margin:.4rem 0}'+
+   '@media(max-width:700px){.dc-stats,.dc-list{margin-left:.7rem;margin-right:.7rem}.dc-list{grid-template-columns:1fr}}';
+  document.head.appendChild(st);
+}
+
+/* ── záložky (člen + administrace) ── */
+(function inject(){
+  var nav=document.querySelector('#memberScreen .sb-nav'),main=document.querySelector('#memberScreen .main');
+  if(nav&&main&&!$('mt-darkchat')){
+    var b=document.createElement('button');b.className='nb hidden';b.id='dcNavBtn';b.setAttribute('onclick',"mTab('darkchat',this)");
+    b.innerHTML='<span class="ni">🕶</span><span class="nl">DARKCHAT</span>';
+    var af=nav.querySelector('.nb[onclick*="\'escape\'"]')||nav.querySelector('.nb[onclick*="\'heist\'"]');
+    if(af)af.insertAdjacentElement('afterend',b);else nav.appendChild(b);
+    main.insertAdjacentHTML('beforeend','<div id="mt-darkchat" class="mt"><div class="ph"><div class="pt">🕶 // DARKCHAT MÍSTNOSTI</div></div><div id="dcRootM" class="dc-wrap"></div></div>');
+  }
+  var an=document.querySelector('#adminScreen .sb-nav'),am=document.querySelector('#adminScreen .main');
+  if(an&&am&&!$('at-darkchat')){
+    var c=document.createElement('button');c.className='nb';c.setAttribute('onclick',"aTab('darkchat',this)");
+    c.innerHTML='<span class="ni">🕶</span><span class="nl">DARKCHAT</span>';
+    var ac=an.querySelector('.nb[onclick*="\'heists\'"]')||an.querySelector('.nb[onclick*="\'boosting\'"]');
+    if(ac)ac.insertAdjacentElement('afterend',c);else an.appendChild(c);
+    am.insertAdjacentHTML('beforeend','<div id="at-darkchat" class="at"><div class="ph"><div class="pt">🕶 // DARKCHAT — SPRÁVA</div></div><div id="dcRootA" class="dc-wrap"></div></div>');
+  }
+})();
+function paintNav(){
+  var b=$('dcNavBtn');if(!b||!getMember())return;
+  var show=canUse();
+  b.classList.toggle('hidden',!show);
+  if(!show&&b.classList.contains('active')){var f=document.querySelector('#memberScreen .sb-nav .nb');if(f)f.click();}
+}
+
+/* ── sestavení ── */
+var filt={m:'',a:''},shown={};
+function build(s){
+  var root=$('dcRoot'+(s==='a'?'A':'M'));root.dataset.built='1';
+  root.innerHTML=
+  '<div id="dcStats'+s+'" class="dc-stats"></div>'+
+  '<div class="form-panel" style="margin:1rem 1.2rem"><div class="fp-title">// NOVÁ DARKCHAT MÍSTNOST</div>'+
+   '<div class="dc-opts">'+
+    '<div class="field-group"><label class="fl">STYL NÁZVU</label><div class="iw"><span class="ip">&gt;_</span><select id="dcStyle'+s+'"><option value="word">slovo_1234</option><option value="two">slovo_slovo</option><option value="rand">náhodné znaky</option></select></div></div>'+
+    '<div class="field-group"><label class="fl">PŘEDPONA (nepovinné)</label><div class="iw"><span class="ip">&gt;_</span><input type="text" id="dcPre'+s+'" maxlength="12" placeholder="např. tsc"/></div></div>'+
+    '<div class="field-group"><label class="fl">TYP HESLA</label><div class="iw"><span class="ip">&gt;_</span><select id="dcPT'+s+'"><option value="alnum">písmena + čísla</option><option value="pin">jen čísla (PIN)</option><option value="strong">se symboly</option></select></div></div>'+
+    '<div class="field-group"><label class="fl">DÉLKA HESLA</label><div class="iw"><span class="ip">#</span><input type="number" id="dcLen'+s+'" min="4" max="32" value="8"/></div></div>'+
+   '</div>'+
+   '<div class="form-grid">'+
+    '<div class="field-group"><label class="fl">NÁZEV MÍSTNOSTI *</label><div class="dc-gen"><div class="iw"><span class="ip">#</span><input type="text" id="dcN'+s+'" maxlength="40" autocomplete="off"/></div><button type="button" class="btn-micro" data-dc="gn" title="Vygenerovat název">🎲</button></div></div>'+
+    '<div class="field-group"><label class="fl">HESLO *</label><div class="dc-gen"><div class="iw"><span class="ip">🔑</span><input type="text" id="dcP'+s+'" maxlength="40" autocomplete="off"/></div><button type="button" class="btn-micro" data-dc="gp" title="Vygenerovat heslo">🎲</button></div></div>'+
+    '<div class="field-group"><label class="fl">ÚČEL / SKUPINA</label><div class="iw"><span class="ip">&gt;_</span><input type="text" id="dcT'+s+'" maxlength="30" placeholder="např. Heist, Boosting, Vedení"/></div></div>'+
+    '<div class="field-group"><label class="fl">POZNÁMKA</label><div class="iw"><span class="ip">&gt;_</span><input type="text" id="dcO'+s+'" maxlength="140" placeholder="Volitelné…"/></div></div>'+
+   '</div>'+
+   '<div class="fp-ftr"><button type="button" class="btn-ghost small" data-dc="ga">🎲 VYGENEROVAT VŠE</button>'+
+    '<button type="button" class="btn-acc small" data-dc="save">🕶 ULOŽIT MÍSTNOST</button>'+
+    '<label class="ping-chk"><input type="checkbox" id="dcSend'+s+'" checked/><span>📤 Poslat na Discord</span></label>'+
+    '<label class="ping-chk"><input type="checkbox" id="dcPing'+s+'"/><span>🔔 Označit Member</span></label>'+
+    '<span id="dcSt'+s+'" class="smsg"></span></div></div>'+
+  '<div id="dcCfg'+s+'"></div>'+
+  '<div class="sh">// ULOŽENÉ MÍSTNOSTI</div>'+
+  '<input type="search" id="dcQ'+s+'" class="wh-search lux-find" placeholder="🔍 Hledat (název, účel, poznámka)…" autocomplete="off"/>'+
+  '<div id="dcList'+s+'" class="dc-list"></div>';
+  fillGen(s,true);
+  $('dcQ'+s).addEventListener('input',function(){filt[s]=this.value;paintList(s);});
+  root.addEventListener('click',function(e){onClick(e,s);});
+  root.addEventListener('change',onCfgChange);
+}
+function fillGen(s,both){
+  if(both||!$('dcN'+s).value)$('dcN'+s).value=genName($('dcStyle'+s).value,$('dcPre'+s).value);
+  if(both||!$('dcP'+s).value)$('dcP'+s).value=genPass($('dcPT'+s).value,$('dcLen'+s).value);
+}
+
+/* ── akce ── */
+function onClick(e,s){
+  var b=e.target.closest('[data-dc]');if(!b)return;
+  var a=b.getAttribute('data-dc'),id=b.getAttribute('data-id');
+  if(a==='gn')$('dcN'+s).value=genName($('dcStyle'+s).value,$('dcPre'+s).value);
+  else if(a==='gp')$('dcP'+s).value=genPass($('dcPT'+s).value,$('dcLen'+s).value);
+  else if(a==='ga')fillGen(s,true);
+  else if(a==='save')save(s);
+  else if(a==='show'){shown[id]=!shown[id];paintList(s);}
+  else if(a==='cn'){var r=get(id);if(r)copyTxt(r.name,'Název zkopírován ✓');}
+  else if(a==='cp'){var r2=get(id);if(r2)copyTxt(r2.pass,'Heslo zkopírováno ✓');}
+  else if(a==='cb'){var r3=get(id);if(r3)copyTxt('Místnost: '+r3.name+'\nHeslo: '+r3.pass,'Údaje zkopírovány ✓');}
+  else if(a==='dc')resend(id);
+  else if(a==='np')newPass(id,s);
+  else if(a==='del')del(id,s);
+}
+function get(id){return rooms().filter(function(x){return x.id===id;})[0]||null;}
+
+function embedOf(r,title,by){
+  return rich(C_PURPLE,title,r.note||null,[
+    ['📛 Místnost','`'+r.name+'`'],['🔑 Heslo','||'+r.pass+'||'],
+    ['🏷 Účel',r.tag||'—'],['🧑 Vytvořil',r.by||by||'—']],{by:by||r.by});
+}
+function hookOk(){
+  var s=DB.get('settings')||{},sec=(s.sections||{}).darkchat||{};
+  if(sec.on===false){toast('Sekce „DarkChat“ je v Nastavení vypnutá','error',4500);return false;}
+  if(!(sec.url||'').trim()){toast('Nastav webhook sekce „DarkChat“ (Nastavení → Discord po sekcích)','error',5000);return false;}
+  return true;
+}
+function sendDiscord(r,title,ping){
+  var m=getMember();
+  addLog('darkchat',(m?m.displayName:'?')+' odeslal DarkChat místnost "'+r.name+'" na Discord.',{private:true,extraPing:ping||'',embed:embedOf(r,title,m?m.displayName:'')});
+}
+function save(s){
+  var m=getMember(),st=$('dcSt'+s);
+  if(!m||!canUse()){toast('Na DarkChat nemáš oprávnění','error');return;}
+  function err(t){st.style.color='var(--red)';st.textContent=t;}
+  var name=$('dcN'+s).value.trim().replace(/\s+/g,'_'),pass=$('dcP'+s).value.trim();
+  var tag=$('dcT'+s).value.trim(),note=$('dcO'+s).value.trim(),send=$('dcSend'+s).checked;
+  if(!name){err('// ZADEJ NÁZEV');return;}
+  if(!pass){err('// ZADEJ HESLO');return;}
+  if(rooms().some(function(x){return x.name.toLowerCase()===name.toLowerCase();})){err('// MÍSTNOST S TÍMTO NÁZVEM UŽ EXISTUJE');return;}
+  if(send&&!hookOk())return;
+  var r={id:uid(),name:name,pass:pass,tag:tag,note:note,by:m.displayName,byId:m.id,date:nowStr(),ts:Date.now(),sent:false};
+  if(send){r.sent=true;r.sentAt=nowStr();}
+  var a=rooms();a.push(r);if(a.length>500)a=a.slice(-500);
+  DB.set('dc_rooms',a);
+  if(send)sendDiscord(r,'🕶 NOVÁ DARKCHAT MÍSTNOST',pingBox('dcPing'+s));
+  else addLog('darkchat',m.displayName+' vytvořil DarkChat místnost "'+name+'".',{noDiscord:true});
+  ['dcT','dcO'].forEach(function(i){$(i+s).value='';});
+  fillGen(s,true);
+  st.style.color='';st.textContent=send?'// ULOŽENO A ODESLÁNO':'// ULOŽENO';setTimeout(function(){st.textContent='';},2500);
+  toast('Místnost uložena ✓','success');renderAll();
+}
+function resend(id){
+  var r=get(id),m=getMember();if(!r||!m||!canUse())return;
+  if(!hookOk())return;
+  sendDiscord(r,'🕶 DARKCHAT MÍSTNOST',pingBox('dcPingM')||pingBox('dcPingA'));
+  var a=rooms(),x=a.filter(function(y){return y.id===id;})[0];if(x){x.sent=true;x.sentAt=nowStr();DB.set('dc_rooms',a);}
+  toast('Odesláno na Discord ✓','success');renderAll();
+}
+function newPass(id,s){
+  var r=get(id);if(!r||!canEdit(r))return;
+  var p=genPass($('dcPT'+s).value,$('dcLen'+s).value);
+  function go(){
+    var a=rooms(),x=a.filter(function(y){return y.id===id;})[0];if(!x)return;
+    x.pass=p;x.changed=nowStr();DB.set('dc_rooms',a);shown[id]=true;
+    addLog('darkchat',getMember().displayName+' změnil heslo místnosti "'+x.name+'".',{noDiscord:true});
+    toast('Nové heslo: '+p,'success',6000);renderAll();
+  }
+  if(typeof window.tscDialog==='function')window.tscDialog({title:'🔄 NOVÉ HESLO',text:esc(r.name)+'<div class="tsc-sub">Staré heslo přestane platit v záznamu. Ve hře ho musíš změnit ručně.</div>',ok:'ZMĚNIT',cancel:'ZRUŠIT'},go);
+  else go();
+}
+function del(id,s){
+  var r=get(id),m=getMember();if(!r||!m||!canEdit(r))return;
+  function go(){
+    DB.set('dc_rooms',rooms().filter(function(x){return x.id!==id;}));
+    addLog('darkchat',m.displayName+' smazal DarkChat místnost "'+r.name+'".',{noDiscord:true});
+    toast('Místnost smazána','info');renderAll();
+  }
+  if(typeof window.tscDialog==='function')window.tscDialog({title:'⚠ SMAZAT MÍSTNOST?',text:esc(r.name),ok:'SMAZAT',danger:true,cancel:'ZRUŠIT'},go);
+  else if(window.confirm('Smazat místnost?'))go();
+}
+
+/* ── oprávnění (jen admin) ── */
+function cfgHtml(){
+  var c=cfg(),poss=POSITIONS.filter(function(p){return ADMIN_POS.indexOf(p)===-1;});
+  var ms=(DB.get('members')||[]).filter(function(x){return !x.hidden&&!x.adminAccess;})
+    .sort(function(a,b){return String(a.displayName).localeCompare(String(b.displayName),'cs');});
+  function box(k,v,l){return '<label class="pick-item"><input type="checkbox" data-dcc="'+k+'" data-v="'+esc(v)+'"'+(c[k].indexOf(v)!==-1?' checked':'')+'/><span>'+l+'</span></label>';}
+  return '<div class="form-panel" style="margin:1rem 1.2rem"><div class="fp-title">// KDO SMÍ POUŽÍVAT DARKCHAT (jen admin)</div>'+
+    '<div class="rx-hint" style="margin:0 0 .5rem">Admini mají přístup vždy. Zaškrtnuté pozice a lidé uvidí záložku, uvidí uložené místnosti i hesla a mohou generovat nové. Změny se ukládají hned.</div>'+
+    '<div class="fl" style="margin:.3rem 0">PODLE POZICE</div><div class="dc-acc">'+poss.map(function(p){return box('pos',p,esc(p));}).join('')+'</div>'+
+    '<div class="fl" style="margin:.7rem 0 .3rem">KONKRÉTNÍ LIDÉ</div><div class="dc-acc">'+
+      (ms.length?ms.map(function(x){return box('mem',x.id,esc(x.displayName)+' <em>('+esc(x.position)+')</em>');}).join(''):'<span class="pick-item off">Žádní členové</span>')+'</div>'+
+    (c.by?'<div class="dc-by">// naposledy upravil '+esc(c.by)+', '+esc(c.date)+'</div>':'')+'</div>';
+}
+function onCfgChange(e){
+  var t=e.target,k=t.getAttribute&&t.getAttribute('data-dcc');if(!k)return;
+  var m=getMember();if(!m||!isAdmin()){toast('Oprávnění smí měnit jen admin','error');return;}
+  var c=DB.get('dc_cfg')||{},l=arr(c[k]),v=t.getAttribute('data-v'),i=l.indexOf(v);
+  if(t.checked&&i===-1)l.push(v);else if(!t.checked&&i!==-1)l.splice(i,1);
+  c[k]=l;c.by=m.displayName;c.date=nowStr();
+  DB.set('dc_cfg',c);
+  addLog('darkchat',m.displayName+' upravil oprávnění k DarkChatu.',{noDiscord:true});
+  toast('Oprávnění uložena','success');renderAll();
+}
+
+/* ── vykreslení ── */
+function card(r){
+  var vis=!!shown[r.id],id=esc(r.id),ed=canEdit(r);
+  return '<div class="dc-card"><div class="dc-top"><span class="dc-nm">'+esc(r.name)+'</span>'+(r.tag?'<span class="dc-tag">'+esc(r.tag)+'</span>':'')+'</div>'+
+    '<div class="dc-pw"><code>'+(vis?esc(r.pass):'••••••••')+'</code><button type="button" class="btn-micro" data-dc="show" data-id="'+id+'">'+(vis?'🙈':'👁')+'</button></div>'+
+    (r.note?'<div class="dc-note">'+esc(r.note)+'</div>':'')+
+    '<div class="dc-by">// '+esc(r.by||'?')+' — '+esc(r.date||'')+(r.changed?' · heslo změněno '+esc(r.changed):'')+(r.sent?' · <span class="dc-sent">📤 odesláno</span>':'')+'</div>'+
+    '<div class="dc-act"><button type="button" class="btn-micro" data-dc="cn" data-id="'+id+'">📋 NÁZEV</button>'+
+    '<button type="button" class="btn-micro" data-dc="cp" data-id="'+id+'">📋 HESLO</button>'+
+    '<button type="button" class="btn-micro" data-dc="cb" data-id="'+id+'">📋 OBOJE</button>'+
+    '<button type="button" class="btn-micro" data-dc="dc" data-id="'+id+'" title="Poslat na Discord">📤</button>'+
+    (ed?'<button type="button" class="btn-micro" data-dc="np" data-id="'+id+'" title="Nové heslo">🔄</button><button type="button" class="btn-micro del" data-dc="del" data-id="'+id+'">✕</button>':'')+'</div></div>';
+}
+function paintList(s){
+  var el=$('dcList'+s);if(!el)return;
+  var q=normS((filt[s]||'').trim()),L=rooms().slice().sort(function(a,b){return (b.ts||0)-(a.ts||0);}).filter(function(r){
+    return !q||normS([r.name,r.tag,r.note,r.by].join(' ')).indexOf(q)!==-1;});
+  var h=L.length?L.map(card).join(''):'<div class="empty-s" style="grid-column:1/-1">// '+(q?'Nic nenalezeno':'Zatím žádné místnosti')+'</div>';
+  if(el.dataset.h!==h){el.dataset.h=h;el.innerHTML=h;}
+}
+function render(s){
+  var root=$('dcRoot'+(s==='a'?'A':'M'));if(!root||!getMember())return;
+  if(!canUse()){root.innerHTML='<div class="radio-info" style="margin:1.2rem">Na DarkChat nemáš přístup. Požádej vedení.</div>';root.dataset.built='';return;}
+  if(!root.dataset.built)build(s);
+  var A=rooms(),wk=getWeekKey();
+  var week=A.filter(function(r){return r.ts&&getWeekKey(new Date(r.ts))===wk;}).length;
+  var st=$('dcStats'+s),sh='<div class="inc-sum-card"><div class="inc-sum-title">MÍSTNOSTÍ</div><div class="inc-sum-val acc">'+A.length+'</div></div>'+
+    '<div class="inc-sum-card"><div class="inc-sum-title">TENTO TÝDEN</div><div class="inc-sum-val green">'+week+'</div></div>'+
+    '<div class="inc-sum-card"><div class="inc-sum-title">ODESLÁNO NA DISCORD</div><div class="inc-sum-val acc">'+A.filter(function(r){return r.sent;}).length+'</div></div>';
+  if(st&&st.dataset.h!==sh){st.dataset.h=sh;st.innerHTML=sh;}
+  var c=$('dcCfg'+s);
+  if(isAdmin()){if(!c.contains(document.activeElement)){var h=cfgHtml();if(c.dataset.h!==h){c.dataset.h=h;c.innerHTML=h;}}}
+  else if(c.innerHTML){c.innerHTML='';c.dataset.h='';}
+  paintList(s);
+}
+function renderAll(){
+  paintNav();
+  if($('mt-darkchat')&&$('mt-darkchat').classList.contains('active'))render('m');
+  if($('at-darkchat')&&$('at-darkchat').classList.contains('active'))render('a');
+}
+
+if(typeof M_RENDER!=='undefined')M_RENDER.darkchat=function(){render('m');};
+if(typeof A_RENDER!=='undefined')A_RENDER.darkchat=function(){render('a');};
+var _mt=window.mTab;
+window.mTab=function(tab){var r=_mt.apply(this,arguments);if(tab==='darkchat'){if(!canUse()){toast('Na DarkChat nemáš oprávnění','error');}render('m');}return r;};
+var _at=window.aTab;
+window.aTab=function(tab){var r=_at.apply(this,arguments);if(tab==='darkchat')render('a');return r;};
+setInterval(function(){
+  if(document.hidden||!getMember())return;
+  try{renderAll();}catch(e){console.error('darkchat',e);}
+},1500);
+})();
