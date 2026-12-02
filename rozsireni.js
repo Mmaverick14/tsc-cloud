@@ -175,7 +175,7 @@ function buildAdmin(){
   root.innerHTML=
    '<div class="form-panel" style="margin:0 0 1rem"><div class="fp-title">// NOVÝ VOLNÝ ÚKOL PRO CELOU CREW</div><div class="form-grid">'+
      '<div class="field-group fg-full"><label class="fl">NÁZEV *</label><div class="iw"><span class="ip">&gt;_</span><input type="text" id="ot-title" maxlength="80" placeholder="např. Doplnit sklad munice"/></div></div>'+
-     '<div class="field-group fg-full"><label class="fl">BRIEFING</label><textarea id="ot-desc" class="adm-ta" maxlength="600"></textarea></div>'+
+     '<div class="field-group fg-full"><label class="fl">BRIEFING</label><textarea id="ot-desc" class="adm-ta" style="min-height:140px" maxlength="3000"></textarea></div>'+
      '<div class="field-group"><label class="fl">PRIORITA</label><div class="iw"><span class="ip">&gt;_</span><select id="ot-prio"><option value="low">LOW</option><option value="normal" selected>NORMAL</option><option value="high">HIGH</option><option value="urgent">URGENT</option></select></div></div>'+
    '</div><div class="rx-hint" style="margin:0 0 .6rem">Úkol nemá konkrétního člena. Kdokoli ho vezme tlačítkem PŘEVZÍT, ostatní vidí, kdo na něm pracuje, a nikdo ho neudělá dvakrát.</div>'+
    '<div class="fp-ftr"><button class="btn-acc small" id="otCreate">📣 ZVEŘEJNIT PRO CREW</button>'+

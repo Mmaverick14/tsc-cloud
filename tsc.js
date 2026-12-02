@@ -6123,7 +6123,7 @@ function tplFormHtml(){
     '<div class="field-group"><label class="fl">NÁZEV ŠABLONY *</label><div class="iw"><span class="ip">&gt;_</span><input type="text" id="tp-name" maxlength="40" placeholder="např. Týdenní sběr"/></div></div>'+
     '<div class="field-group"><label class="fl">PRIORITA</label><div class="iw"><span class="ip">&gt;_</span><select id="tp-prio"><option value="low">LOW</option><option value="normal" selected>NORMAL</option><option value="high">HIGH</option><option value="urgent">URGENT</option></select></div></div>'+
     '<div class="field-group fg-full"><label class="fl">NÁZEV ÚKOLU *</label><div class="iw"><span class="ip">&gt;_</span><input type="text" id="tp-title" maxlength="80"/></div></div>'+
-    '<div class="field-group fg-full"><label class="fl">BRIEFING</label><textarea id="tp-desc" class="adm-ta" maxlength="600"></textarea></div>'+
+    '<div class="field-group fg-full"><label class="fl">BRIEFING</label><textarea id="tp-desc" class="adm-ta" style="min-height:140px" maxlength="3000"></textarea></div>'+
     '<div class="field-group"><label class="fl">KOMU</label><div class="iw"><span class="ip">&gt;_</span><select id="tp-target"></select></div></div>'+
     '<div class="field-group"><label class="fl">DISCORD</label><div class="iw" style="padding:.4rem .8rem"><label class="ping-chk"><input type="checkbox" id="tp-ping"/><span>🔔 Označit Member při zadání</span></label></div></div>'+
     '<div class="field-group"><label class="fl">OPAKOVÁNÍ</label><div class="iw" style="padding:.4rem .8rem"><label class="ping-chk"><input type="checkbox" id="tp-rep"/><span>Zadávat automaticky každý týden</span></label></div></div>'+
