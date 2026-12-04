@@ -1,9 +1,9 @@
 /* ══════════════════════════════════════════════════════════════════
    FINANCE 5 — nový vzhled záložky Finance (člen)
-   Načíst ÚPLNĚ POSLEDNÍ:  <script src="finance5.js?v=1"></script>   (za finance4.js)
+   Načíst ÚPLNĚ POSLEDNÍ:  <script src="finance5.js?v=2"></script>   (za finance4.js)
    Smazáním řádku v index.html se vše vrátí.
 
-   • Přehled  = celkový zůstatek, můj přínos, stav příspěvku, moje účty, poslední pohyby
+   • Přehled  = celkový zůstatek, můj přínos, stav příspěvku, moje účty (karty), poslední pohyby
    • Příspěvek = bankovní účet frakce, týdenní příspěvek, nepovinné příspěvky
    • Dolary   = jen vklad / výběr na účet (žádné statistiky navíc)
    ══════════════════════════════════════════════════════════════════ */
@@ -22,6 +22,9 @@ var CATS={
   in:[['Prodej','🛒'],['Zakázka','📦'],['Příjem','💰'],['Převod','🔁'],['Jiné','✨']],
   out:[['Nákup','🧾'],['Výplata','💼'],['Zakázka','📦'],['Převod','🔁'],['Jiné','✨']]
 };
+var RL={owner:'Majitel',manager:'Správce',member:'Člen'};
+var ICO='<svg viewBox="0 0 24 24"><path d="M16 20v-1.5a3.5 3.5 0 0 0-3.5-3.5h-5A3.5 3.5 0 0 0 4 18.5V20"/><circle cx="10" cy="8" r="3.5"/><path d="M20 20v-1.5a3.5 3.5 0 0 0-2.5-3.35M15.5 4.65a3.5 3.5 0 0 1 0 6.7"/></svg>';
+var ICO_T='<svg viewBox="0 0 24 24"><path d="M3 10l9-6 9 6M5 10v9M9.5 10v9M14.5 10v9M19 10v9M3 21h18"/></svg>';
 
 /* ───────── styl ───────── */
 if(!$('fin5Css')){
@@ -70,16 +73,6 @@ if(!$('fin5Css')){
   '.f5-h{display:flex;align-items:baseline;justify-content:space-between;gap:1rem;margin:0 0 -.4rem}'+
   '.f5-h h3{font-size:1.1rem;font-weight:600;color:var(--textb);letter-spacing:.02em}'+
   '.f5-h small{font-size:.8rem;color:var(--muted)}'+
-
-  /* účty */
-  '.f5-accs{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:.7rem}'+
-  '.f5-acc{display:flex;flex-direction:column;gap:.15rem;padding:1rem 1.1rem;text-align:left;cursor:pointer;border:1px solid var(--border);background:var(--card);color:var(--textb);transition:border-color .15s,background .15s}'+
-  '.f5-acc:hover{border-color:var(--acc);background:var(--surf)}'+
-  '.f5-acc .n{font-size:1rem;font-weight:600}'+
-  '.f5-acc .m{font-size:.78rem;color:var(--muted)}'+
-  '.f5-acc b{margin-top:.5rem;font-size:1.5rem;font-weight:600;color:var(--acc)}'+
-  '.f5-acc b.neg{color:var(--red)}'+
-  '.f5-acc .no{font:.75rem ui-monospace,Menlo,Consolas,monospace!important;letter-spacing:.1em;color:var(--muted)}'+
 
   /* pohyby */
   '.f5-tx{display:flex;align-items:center;gap:.8rem;padding:.65rem 0;border-bottom:1px solid var(--border)}'+
@@ -182,12 +175,20 @@ function vOver(m){
   h+='<div class="f5-row"><button type="button" class="f5-btn" data-a="go" data-v="in">Vložit na účet</button>'+
      '<button type="button" class="f5-btn ghost" data-a="go" data-v="out">Vybrat z účtu</button></div>';
 
-  h+='<div class="f5-h"><h3>Moje účty</h3><small>'+accs.length+'</small></div>';
-  h+=accs.length?'<div class="f5-accs">'+accs.map(function(a){
-    var b=F().bal(a,L);
-    return '<button type="button" class="f5-acc" data-a="acc" data-id="'+esc(a.id)+'"><span class="n">'+esc(a.name)+'</span><span class="m">'+esc(a.kind||'Sdílený')+'</span>'+
-      '<b'+(b<0?' class="neg"':'')+'>'+fmtA(b)+'</b><span class="no">'+esc(a.number||'')+'</span></button>';}).join('')+'</div>'
-    :'<div class="f5-empty">K žádnému účtu zatím nemáš přístup. Požádej vedení.</div>';
+  /* ── Moje účty: karty ve stylu bankovních účtů ── */
+  h+='<div class="f4-head" style="margin:0"><h3>Moje účty</h3><span class="f4-cnt">'+accs.length+'</span></div>';
+  if(accs.length){
+    var tot=0;
+    h+='<div class="f4-grid" style="margin:0">'+accs.map(function(a){
+      var b=F().bal(a,L);tot+=b;
+      var rk=(a.roles||{})[m.id],role=rk?RL[rk]:(isAdmin()?'Vedení':'');
+      return '<button type="button" class="f4-card" data-a="acc" data-id="'+esc(a.id)+'">'+
+        '<div class="f4-top"><span class="f4-ic">'+ICO+'</span><span class="f4-nm"><b>'+esc(a.name)+'</b><small>'+esc(a.kind||'Sdílený')+(role?' · '+esc(role):'')+'</small></span></div>'+
+        '<span class="f4-amt'+(b<0?' neg':'')+'">'+fmtA(b)+'</span><span class="f4-no">'+esc(a.number||'')+'</span></button>';
+    }).join('')+
+    '<div class="f4-card total"><div class="f4-top"><span class="f4-ic">'+ICO_T+'</span><span class="f4-nm"><b>Celková částka</b><small>Součet všech účtů ('+accs.length+')</small></span></div>'+
+      '<span class="f4-amt'+(tot<0?' neg':'')+'">'+fmtA(r2(tot))+'</span><span class="f4-no">CELKEM</span></div></div>';
+  }else h+='<div class="f5-empty">K žádnému účtu zatím nemáš přístup. Požádej vedení.</div>';
 
   var byId={};accs.forEach(function(a){byId[a.id]=a;});
   var recent=L.filter(function(x){return byId[x.accId];}).sort(function(a,b){return (b.ts||0)-(a.ts||0);}).slice(0,8);
