@@ -30,7 +30,7 @@ function myAccs(){var m=me();return m?accs().filter(function(a){return visible(a
 if(!$('fin4Css')){
   var st=document.createElement('style');st.id='fin4Css';
   st.textContent=
-  '#mt-finance>#fin4Root{display:block!important}'+
+  '#mt-finance>#fin4Root#fin4Root#fin4Root#fin4Root{display:block!important}'+
   '.f4{padding:0 0 1.5rem}'+
   '.f4-head{display:flex;align-items:center;gap:.7rem;margin:1.2rem 1.4rem .9rem}'+
   '.f4-head h3{font-size:1.15rem;font-weight:700;color:var(--textb);letter-spacing:.02em}'+
