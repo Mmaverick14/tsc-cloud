@@ -12297,3 +12297,21 @@ setInterval(function(){
   try{renderAll();}catch(e){console.error('darkchat',e);}
 },1500);
 })();
+
+/* ===== STRIKE: vlastní Discord roomka (ne Crew List) ===== */
+(function(){
+'use strict';
+if(!SECTIONS.some(function(x){return x.key==='strike';}))
+  SECTIONS.push({key:'strike',label:'Crew List — strike (udělení / odebrání)'});
+LOG_ICONS.strike='⚠️';
+
+var _ss=window.setStrike;
+if(typeof _ss==='function')window.setStrike=function(){
+  var orig=window.addLog;
+  window.addLog=function(type,text,opts){
+    if(type==='roster'){opts=opts||{};opts.hook='strike';}
+    return orig.call(this,type,text,opts);
+  };
+  try{return _ss.apply(this,arguments);}finally{window.addLog=orig;}
+};
+})();
