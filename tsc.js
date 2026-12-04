@@ -5378,7 +5378,7 @@ var AT={came:'✓ PŘIŠEL',absent:'✕ NEPŘIŠEL',exc:'○ OMLUVEN'},openAtt={
     var lg=DB.get('acctlog');lg=Array.isArray(lg)?lg:[];
     var b=DB.get('acctbase'),p=(b&&typeof b.P==='number')?b.P:0,od=0;
     lg.forEach(function(x){var a=n(x.amount),o=x.type==='out';if(x.cur==='P')p+=o?-a:a;else if(o)od+=a;});
-    var h='<div class="bank-meta"><span>ZŮSTATEK PESOS</span><b>'+Number(Math.round(p*100)/100).toLocaleString('cs-CZ')+' ₱</b></div>';
+    var h='';
     if(admin){
       var fin=DB.get('finance')||{payments:[],expenses:[]},inc=(DB.get('incomes')||[]).filter(function(i){return i.status==='confirmed';});
       var d=(fin.payments||[]).reduce(function(s,x){return s+n(x.amount);},0)+inc.reduce(function(s,x){return s+n(x.amount);},0)-(fin.expenses||[]).reduce(function(s,x){return s+n(x.amount);},0)-od;
@@ -8696,8 +8696,7 @@ if(typeof _raf==='function')window.renderAdminFinance=function(){
       var t=cards[2].querySelector('.fa-card-title');if(t)t.textContent='BILANCE (po odečtu výběrů)';
       var sm=panel.querySelector('.fa-summary');
       sm.insertAdjacentHTML('beforeend',
-        '<div class="fa-card"><div class="fa-card-title">VÝBĚRY Z ÚČTU ($)</div><div class="fa-card-val red">$'+r2(outD)+'</div></div>'+
-        '<div class="fa-card"><div class="fa-card-title">PESOS NA ÚČTU</div><div class="fa-card-val '+(s.P.i-s.P.o>=0?'green':'red')+'" style="font-size:1.1rem">'+fmt('P',s.P.i-s.P.o)+'</div></div>');
+        '<div class="fa-card"><div class="fa-card-title">VÝBĚRY Z ÚČTU ($)</div><div class="fa-card-val red">$'+r2(outD)+'</div></div>');
     }
     var box=document.createElement('div');box.id='acctAdm';box.className='fa-member-payments';
     box.innerHTML='<div class="fa-exp-title">// VKLADY A VÝBĚRY Z ÚČTU (lze smazat)</div><div style="margin-top:.4rem">'+rowsHtml(logs(),100)+'</div>';
@@ -9582,7 +9581,7 @@ function paid(fin,mid,k){return (fin.payments||[]).some(function(p){return p.mem
 function build(){
   var host=$('mt-finance');if(!host||$('fin2Root'))return;
   var d=document.createElement('div');d.id='fin2Root';d.className='f3';
-  d.innerHTML='<div class="f3-seg">'+[['over','Přehled'],['fee','Příspěvek'],['peso','₱ Pesos'],['usd','$ Dolary']].map(function(t){
+  d.innerHTML='<div class="f3-seg">'+[['over','Přehled'],['fee','Příspěvek'],['usd','$ Dolary']].map(function(t){
     return '<button data-t="'+t[0]+'">'+t[1]+'</button>';}).join('')+'</div><div id="f2Body" class="f3-body"></div>';
   host.appendChild(d);
   d.addEventListener('click',function(e){
@@ -9625,19 +9624,13 @@ function ping(id){return '<label class="ping-chk"><input type="checkbox" id="'+i
 function vOver(m){
   var fin=L('finance',{payments:[],expenses:[]}),fs=L('finsettings',{weeklyFee:0}),k=getWeekKey(),fee=Number(fs.weeklyFee)||0;
   var vac=window.onVacation&&window.onVacation(m.id,k),ok=m.hidden||fee<=0||vac||paid(fin,m.id,k);
-  var s=psum(),bal=s.P.i-s.P.o;
-  var mine=plog().filter(function(x){return x.memberId===m.id&&x.cur==='P';});
-  var mi=mine.filter(function(x){return x.type!=='out';}).reduce(function(a,x){return a+num(x.amount);},0);
-  var mo=mine.filter(function(x){return x.type==='out';}).reduce(function(a,x){return a+num(x.amount);},0);
   var usd=L('incomes',[]).filter(function(i){return i.memberId===m.id&&i.status==='confirmed';}).reduce(function(a,i){return a+num(i.amount);},0);
-  return '<div class="f3-hero"><small>₱ PESOS NA ÚČTU FRAKCE</small><span class="f3-big'+(bal<0?' neg':'')+'">'+fmtP(bal)+'</span>'+
-    '<div class="f3-minis"><div><span>MOJE VKLADY</span><b>'+fmtP(mi)+'</b></div><div><span>MOJE VÝBĚRY</span><b>'+fmtP(mo)+'</b></div><div><span>MŮJ PŘÍNOS DO KASY</span><b>'+money(usd)+'</b></div></div></div>'+
+  return '<div class="f3-hero"><small>MŮJ PŘÍNOS DO KASY</small><span class="f3-big">'+money(usd)+'</span></div>'+
     '<div class="f3-status '+(ok?'ok':'due')+'"><span class="i">'+(vac?'🌴':ok?'✅':'⏰')+'</span><div><b>'+
       (vac?'Dovolená — tento týden neplatíš':m.hidden||fee<=0?'Příspěvek se tě netýká':ok?'Tento týden máš zaplaceno':'Zbývá zaplatit '+money(fee))+'</b><span>'+
       (ok?'Nic dalšího dělat nemusíš.':'Zaplať na účet a potvrď v záložce Příspěvek.')+'</span></div>'+
       (ok?'':'<button class="f3-btn go" data-t="fee">ZAPLATIT</button>')+'</div>'+
-    '<div class="f3-actions"><button class="f3-btn" data-t="peso">₱ Zapsat pesos</button><button class="f3-btn ghost" data-t="usd">$ Nahlásit příjem</button></div>'+
-    '<div class="f3-h">POSLEDNÍ POHYBY</div>'+txList(plog().filter(function(x){return x.cur==='P';}),6,false);
+    '<div class="f3-actions"><button class="f3-btn" data-t="usd">$ Nahlásit příjem</button></div>';
 }
 function vFee(m){
   var fin=L('finance',{payments:[],expenses:[]}),fs=L('finsettings',{weeklyFee:0}),fee=Number(fs.weeklyFee)||0,cur=getWeekKey();
@@ -9749,7 +9742,7 @@ function render(force){
   lastSig=sig;
   var keep={};KEEP.forEach(function(id){var e=$(id);if(e)keep[id]=e.type==='checkbox'?e.checked:e.value;});
   if(bank&&bank.parentNode!==host){host.appendChild(bank);bank.style.display='none';}
-  body.innerHTML=tab==='fee'?vFee(m):tab==='peso'?vPeso(m):tab==='usd'?vUsd(m):vOver(m);
+  body.innerHTML=tab==='fee'?vFee(m):tab==='usd'?vUsd(m):vOver(m);
   KEEP.forEach(function(id){var e=$(id);if(e&&id in keep){if(e.type==='checkbox')e.checked=keep[id];else e.value=keep[id];}});
   document.querySelectorAll('#fin2Root .f3-seg button').forEach(function(b){b.classList.toggle('on',b.getAttribute('data-t')===tab);});
   if(tab==='fee'&&bank){var slot=$('f2Bank');if(slot){slot.appendChild(bank);bank.style.display='';}}
@@ -9818,7 +9811,7 @@ function fmtP(n){return Number(r2(n)).toLocaleString('cs-CZ')+' ₱';}
 if(!$('f3TotalCss')){
   var st=document.createElement('style');st.id='f3TotalCss';
   st.textContent=
-   '.f3-total{display:grid;grid-template-columns:1fr 1fr;gap:1rem}'+
+   '.f3-total{display:grid;grid-template-columns:1fr;gap:1rem}'+
    '.f3-total .col small{display:block;font-size:.68rem;letter-spacing:.2em;color:var(--text)}'+
    'html body .f3-total .f3-big{font-size:2.4rem}'+
    '.f3-total .sub{font-size:.72rem;color:var(--muted);margin-top:.2rem;line-height:1.4}'+
@@ -9851,7 +9844,6 @@ function paint(){
   if(tab!=='over'&&tab!=='usd'){if(ex)ex.remove();return;}
   var v=balances();
   var h='<div class="ttl">🏦 CELKOVÝ ZŮSTATEK FRAKCE</div>'+
-    '<div class="col"><small>₱ PESOS NA ÚČTU</small><span class="f3-big'+(v.P<0?' neg':'')+'">'+fmtP(v.P)+'</span></div>'+
     '<div class="col"><small>$ KASA (DOLARY)</small><span class="f3-big'+(v.D<0?' neg':'')+'">'+money(v.D)+'</span>'+
     '<div class="sub">příspěvky '+money(r2(v.pay))+' + příjmy '+money(r2(v.inc))+' − výdaje '+money(r2(v.exp))+' − výběry '+money(r2(v.outD))+'</div></div>';
   if(ex&&ex.dataset.h===h&&host.firstChild===ex)return;
