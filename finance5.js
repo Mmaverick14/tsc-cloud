@@ -160,11 +160,12 @@ function vOver(m){
   var mineInc=arr(DB.get('incomes')).filter(function(i){return i.memberId===m.id&&i.status==='confirmed';}).reduce(function(s,i){return s+num(i.amount);},0);
   var mineDep=L.filter(function(x){return x.type==='in'&&x.memberId===m.id;}).reduce(function(s,x){return s+num(x.amount);},0);
 
-  var h='<div class="f5-hero"><div class="k">Celkový zůstatek frakce (kasa v dolarech)</div>'+
-    '<span class="f5-big'+(K.D<0?' neg':'')+'">'+money(K.D)+'</span>'+
-    '<div class="f5-sub">příspěvky '+money(r2(K.pay))+' + příjmy '+money(r2(K.inc))+' − výdaje '+money(r2(K.exp))+' − výběry '+money(r2(K.outD))+'</div>'+
+  var tot=accTotal();
+  var h='<div class="f5-hero"><div class="k">Celkový zůstatek frakce (součet všech účtů)</div>'+
+    '<span class="f5-big'+(tot<0?' neg':'')+'">'+fmtA(tot)+'</span>'+
+    '<div class="f5-sub">součet zůstatků všech bankovních účtů frakce ('+arr(DB.get('fin4_acc')).length+')</div>'+
     '<div class="f5-minis"><div><span>Můj přínos do kasy</span><b>'+money(mineInc)+'</b></div>'+
-    '<div><span>Vloženo mnou na účty</span><b>'+fmtA(mineDep)+'</b></div>'+
+    '<div><span>Vloženo mnou na účty</span><b>'+fmtA(mineDep)+'</b></div></div></div>';
     '<div><span>Na účtech celkem</span><b>'+fmtA(accTotal())+'</b></div></div></div>';
 
   h+='<div class="f5-status '+(ok?'ok':'due')+'"><div class="t"><b>'+
