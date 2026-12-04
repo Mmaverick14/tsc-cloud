@@ -348,3 +348,125 @@ async function submit(){
 }
 setInterval(function(){if(!document.hidden)try{paint();}catch(e){console.error('f4w',e);}},700);
 })();
+
+/* ===== FINANCE 4: vklad na vybraný účet + celkový zůstatek podle účtů ===== */
+(function(){
+'use strict';
+function $(id){return document.getElementById(id);}
+function num(v){var n=parseFloat(String(v==null?'':v).replace(/\s/g,'').replace(',','.'));return isNaN(n)||n<0?0:n;}
+function arr(a){return Array.isArray(a)?a:[];}
+var sel='',cat='Prodej',draft={a:'',n:''};
+var CATS=[['Prodej','🛒'],['Zakázka','📦'],['Příjem','💰'],['Převod','🔁'],['Jiné','✨']];
+
+if(!$('f4dCss')){
+  var st=document.createElement('style');st.id='f4dCss';
+  st.textContent='#f4dBox{display:flex;flex-direction:column;gap:1rem}';
+  document.head.appendChild(st);
+}
+
+/* součet všech účtů frakce (ne jen těch, které člen vidí) */
+function totals(){
+  var A=arr(DB.get('fin4_acc')),L=arr(DB.get('fin4_log')),t=0;
+  A.forEach(function(a){
+    var b=num(a.open);
+    L.forEach(function(x){if(x.accId===a.id)b+=(x.type==='out'?-1:1)*num(x.amount);});
+    t+=b;
+  });
+  return {t:Math.round(t*100)/100,n:A.length};
+}
+function setTxt(el,v){if(el&&el.textContent!==v)el.textContent=v;}
+
+function patchTotal(){
+  var F=window.fin4;if(!F)return;
+  var box=$('f3Total');if(!box)return;
+  var col=box.querySelectorAll('.col')[1];if(!col)return;
+  var T=totals();
+  setTxt(col.querySelector('small'),'$ ÚČTY FRAKCE ('+F.CUR+')');
+  var big=col.querySelector('.f3-big');
+  if(big){setTxt(big,F.fmt(T.t));big.classList.toggle('neg',T.t<0);}
+  setTxt(col.querySelector('.sub'),'součet všech účtů ('+T.n+')');
+}
+function patchHero(body){
+  var F=window.fin4,m=getMember();if(!F||!m)return;
+  var hero=body.querySelector('.f3-hero:not(#f3Total)');if(!hero)return;
+  var mine=arr(DB.get('fin4_log')).filter(function(x){return x.type==='in'&&x.memberId===m.id;})
+    .reduce(function(s,x){return s+num(x.amount);},0);
+  setTxt(hero.querySelector('small'),'MŮJ PŘÍSPĚVEK NA ÚČTY');
+  setTxt(hero.querySelector('.f3-big'),F.fmt(mine));
+}
+
+function html(list){
+  var F=window.fin4,L=F.logs();
+  if(!list.length)return '<div class="f3-h">$ VKLAD NA ÚČET</div><div class="f3-card"><div class="f3-empty">Nemáš přístup k žádnému účtu. Požádej vedení o přidělení role.</div></div>';
+  if(!list.some(function(a){return a.id===sel;}))sel=list[0].id;
+  var a=list.filter(function(x){return x.id===sel;})[0],b=F.bal(a,L);
+  var hist=L.filter(function(x){return x.type==='in'&&list.some(function(y){return y.id===x.accId;});})
+    .sort(function(x,y){return (y.ts||0)-(x.ts||0);}).slice(0,20);
+  return '<div class="f3-h">$ VKLAD NA ÚČET</div>'+
+    '<div class="f3-card"><div class="fl" style="margin-bottom:.4rem">NA KTERÝ ÚČET</div>'+
+    '<div class="f3-chips">'+list.map(function(x){return '<button type="button" class="f3-chip'+(x.id===sel?' on':'')+'" data-d="'+esc(x.id)+'">🏦 '+esc(x.name)+'</button>';}).join('')+'</div>'+
+    '<div class="f4w-bal"><span>Zůstatek účtu</span><b>'+F.fmt(b)+'</b></div>'+
+    '<div class="f3-amt"><span>$</span><input type="number" id="f4d-a" min="0" step="any" placeholder="0" inputmode="decimal"/></div>'+
+    '<div class="f3-chips">'+CATS.map(function(c){return '<button type="button" class="f3-chip'+(cat===c[0]?' on':'')+'" data-dc="'+c[0]+'">'+c[1]+' '+c[0]+'</button>';}).join('')+'</div>'+
+    '<input type="text" id="f4d-n" class="f3-note" maxlength="120" placeholder="Poznámka (nepovinné)"/>'+
+    '<button type="button" class="f3-btn wide" id="f4d-go">Zapsat vklad na účet</button>'+
+    '<div class="f3-foot"><span id="f4d-st" class="smsg"></span></div></div>'+
+    '<div class="f3-h">MOJE VKLADY NA ÚČTY</div>'+
+    (hist.length?hist.map(function(x){
+      var ac=list.filter(function(y){return y.id===x.accId;})[0];
+      return '<div class="f3-tx"><span class="f3-ic">↓</span><span class="m">'+esc(ac?ac.name:'?')+' · '+esc(x.memberName||'?')+'<small>'+esc([x.date,x.note].filter(Boolean).join(' · '))+'</small></span><span class="a">+'+F.fmt(x.amount)+'</span></div>';
+    }).join(''):'<div class="f3-empty">Zatím žádné vklady</div>');
+}
+
+function paint(){
+  if(!getMember()||!window.fin4)return;
+  patchTotal();
+  var body=$('f2Body');if(!body)return;
+  var b=document.querySelector('#fin2Root .f3-seg button.on');
+  var tab=b?b.getAttribute('data-t'):'';
+  var ex=$('f4dBox');
+  if(tab!=='usd'){if(ex)ex.remove();return;}
+  patchHero(body);
+  /* starý panel „Nahlásit příjem do kasy“ pryč */
+  var old=$('f2-ua');if(old){var oc=old.closest('.f3-card');if(oc)oc.style.display='none';}
+  var a=document.activeElement;
+  if(ex&&ex.contains(a)&&/^(INPUT|TEXTAREA)$/.test(a.tagName))return;
+  var list=window.fin4.accs(),h=html(list)+'|'+sel+'|'+cat;
+  if(!(ex&&ex.dataset.h===h&&ex.parentNode===body)){
+    if(ex)ex.remove();
+    ex=document.createElement('div');ex.id='f4dBox';ex.dataset.h=h;ex.innerHTML=html(list);
+    var card=body.querySelector('.f3-card');
+    if(card)card.after(ex);else body.appendChild(ex);
+    var A=$('f4d-a'),N=$('f4d-n');
+    if(A){A.value=draft.a;A.oninput=function(){draft.a=this.value;};}
+    if(N){N.value=draft.n;N.oninput=function(){draft.n=this.value;};}
+    var go=$('f4d-go');if(go)go.onclick=submit;
+  }
+  /* pořadí: nejdřív vklad, pak výběr */
+  var w=$('f4wBox');
+  if(w&&ex&&ex.nextElementSibling!==w)w.before(ex);
+}
+
+document.addEventListener('click',function(e){
+  var d=e.target.closest&&e.target.closest('#f4dBox [data-d]');
+  if(d){sel=d.getAttribute('data-d');var x=$('f4dBox');if(x)x.dataset.h='';paint();return;}
+  var c=e.target.closest&&e.target.closest('#f4dBox [data-dc]');
+  if(c){cat=c.getAttribute('data-dc');var y=$('f4dBox');if(y)y.dataset.h='';paint();}
+});
+
+async function submit(){
+  var m=getMember(),st=$('f4d-st'),F=window.fin4;if(!m||!F)return;
+  function err(t){st.style.color='var(--red)';st.textContent=t;}
+  var a=F.accs().filter(function(x){return x.id===sel;})[0];
+  if(!a){err('// VYBER ÚČET');return;}
+  var amt=num($('f4d-a').value),note=$('f4d-n').value.trim();
+  if(!amt){err('// ZADEJ ČÁSTKU');return;}
+  $('f4d-go').disabled=true;
+  var r=await F.move(a,'in',amt,cat+(note?' — '+note:''));
+  if(r.err){var g=$('f4d-go');if(g)g.disabled=false;err(r.err);return;}
+  draft={a:'',n:''};
+  var ex=$('f4dBox');if(ex)ex.remove();
+  paint();
+}
+setInterval(function(){if(!document.hidden)try{paint();}catch(e){console.error('f4d',e);}},700);
+})();
