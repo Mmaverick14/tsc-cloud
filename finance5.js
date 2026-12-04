@@ -278,7 +278,10 @@ function build(){
     if(a==='submit'){submit();return;}
     if(a==='tab')tab=v;
     else if(a==='go'){tab='usd';mode=v;}
-    else if(a==='acc'){tab='usd';mode='in';sel=id;}
+      else if(a==='acc'){
+      if(F()&&typeof F().open==='function'){F().open(id);return;}
+      tab='usd';mode='in';sel=id;
+    }
     else if(a==='mode')mode=v;
     else if(a==='sel')sel=id;
     else if(a==='cat')cat[mode]=v;

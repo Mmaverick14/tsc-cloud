@@ -258,7 +258,7 @@ function openEdit(id){
   o.q('#f4En').focus();
 }
 
-window.fin4={accs:myAccs,bal:balOf,logs:logs,canW:canWithdraw,move:move,fmt:fmt,CUR:CUR};
+window.fin4={accs:myAccs,bal:balOf,logs:logs,canW:canWithdraw,move:move,fmt:fmt,CUR:CUR,open:openAcc};
 
 })();
 
