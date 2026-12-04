@@ -257,4 +257,94 @@ function openEdit(id){
   };
   o.q('#f4En').focus();
 }
+
+window.fin4={accs:myAccs,bal:balOf,logs:logs,canW:canWithdraw,move:move,fmt:fmt,CUR:CUR};
+
+})();
+
+/* ===== FINANCE 4: výběr v záložce $ Dolary jen z vybraného účtu ===== */
+(function(){
+'use strict';
+function $(id){return document.getElementById(id);}
+function num(v){var n=parseFloat(String(v==null?'':v).replace(/\s/g,'').replace(',','.'));return isNaN(n)||n<0?0:n;}
+var sel='',cat='Nákup',draft={a:'',n:''};
+var CATS=[['Nákup','🧾'],['Výplata','💼'],['Zakázka','📦'],['Převod','🔁'],['Jiné','✨']];
+
+if(!$('f4wCss')){
+  var st=document.createElement('style');st.id='f4wCss';
+  st.textContent='#f3dBox{display:none!important}'+
+    '#f4wBox{display:flex;flex-direction:column;gap:1rem}'+
+    '.f4w-bal{display:flex;justify-content:space-between;align-items:baseline;gap:.6rem;flex-wrap:wrap;margin-bottom:.3rem;font-size:.85rem;color:var(--text)}'+
+    '.f4w-bal b{font-size:1.15rem;color:var(--textb)}';
+  document.head.appendChild(st);
+}
+
+function wAccs(){
+  var m=getMember();if(!m||!window.fin4)return [];
+  return window.fin4.accs().filter(function(a){return window.fin4.canW(a,m);});
+}
+function html(list){
+  var F=window.fin4,L=F.logs();
+  if(!list.length)return '<div class="f3-h">$ VÝBĚR Z ÚČTU</div><div class="f3-card"><div class="f3-empty">Nemáš přístup k žádnému účtu, ze kterého bys mohl vybírat. Požádej vedení o roli Majitel nebo Správce.</div></div>';
+  if(!list.some(function(a){return a.id===sel;}))sel=list[0].id;
+  var a=list.filter(function(x){return x.id===sel;})[0],b=F.bal(a,L);
+  var hist=L.filter(function(x){return x.type==='out'&&list.some(function(y){return y.id===x.accId;});})
+    .sort(function(x,y){return (y.ts||0)-(x.ts||0);}).slice(0,20);
+  return '<div class="f3-h">$ VÝBĚR Z ÚČTU</div>'+
+    '<div class="f3-card"><div class="fl" style="margin-bottom:.4rem">Z KTERÉHO ÚČTU</div>'+
+    '<div class="f3-chips">'+list.map(function(x){return '<button type="button" class="f3-chip'+(x.id===sel?' on':'')+'" data-w="'+esc(x.id)+'">🏦 '+esc(x.name)+'</button>';}).join('')+'</div>'+
+    '<div class="f4w-bal"><span>Zůstatek účtu</span><b>'+F.fmt(b)+'</b></div>'+
+    '<div class="f3-amt"><span>$</span><input type="number" id="f4w-a" min="0" step="any" placeholder="0" inputmode="decimal"/></div>'+
+    '<div class="f3-chips">'+CATS.map(function(c){return '<button type="button" class="f3-chip'+(cat===c[0]?' on':'')+'" data-wc="'+c[0]+'">'+c[1]+' '+c[0]+'</button>';}).join('')+'</div>'+
+    '<input type="text" id="f4w-n" class="f3-note" maxlength="120" placeholder="DŮVOD VÝBĚRU * (povinné) — např. nákup surovin"/>'+
+    '<button type="button" class="f3-btn wide" id="f4w-go">Zapsat výběr z účtu</button>'+
+    '<div class="f3-foot"><span id="f4w-st" class="smsg"></span></div></div>'+
+    '<div class="f3-h">MOJE VÝBĚRY Z ÚČTŮ</div>'+
+    (hist.length?hist.map(function(x){
+      var ac=list.filter(function(y){return y.id===x.accId;})[0];
+      return '<div class="f3-tx out"><span class="f3-ic">↑</span><span class="m">'+esc(ac?ac.name:'?')+' · '+esc(x.memberName||'?')+'<small>'+esc([x.date,x.note].filter(Boolean).join(' · '))+'</small></span><span class="a">−'+F.fmt(x.amount)+'</span></div>';
+    }).join(''):'<div class="f3-empty">Zatím žádné výběry</div>');
+}
+function paint(){
+  var body=$('f2Body');if(!body||!getMember()||!window.fin4)return;
+  var b=document.querySelector('#fin2Root .f3-seg button.on');
+  var tab=b?b.getAttribute('data-t'):'';
+  var ex=$('f4wBox');
+  if(tab!=='usd'){if(ex)ex.remove();return;}
+  var a=document.activeElement;
+  if(ex&&ex.contains(a)&&/^(INPUT|TEXTAREA)$/.test(a.tagName))return;
+  var list=wAccs(),h=html(list)+'|'+sel+'|'+cat;
+  if(ex&&ex.dataset.h===h&&ex.parentNode===body)return;
+  if(ex)ex.remove();
+  ex=document.createElement('div');ex.id='f4wBox';ex.dataset.h=h;
+  ex.innerHTML=html(list);
+  var card=body.querySelector('.f3-card');
+  if(card)card.after(ex);else body.appendChild(ex);
+  var A=$('f4w-a'),N=$('f4w-n');
+  if(A){A.value=draft.a;A.oninput=function(){draft.a=this.value;};}
+  if(N){N.value=draft.n;N.oninput=function(){draft.n=this.value;};}
+  var go=$('f4w-go');if(go)go.onclick=submit;
+}
+document.addEventListener('click',function(e){
+  var w=e.target.closest&&e.target.closest('#f4wBox [data-w]');
+  if(w){sel=w.getAttribute('data-w');var ex=$('f4wBox');if(ex)ex.dataset.h='';paint();return;}
+  var c=e.target.closest&&e.target.closest('#f4wBox [data-wc]');
+  if(c){cat=c.getAttribute('data-wc');var ex2=$('f4wBox');if(ex2)ex2.dataset.h='';paint();}
+});
+async function submit(){
+  var m=getMember(),st=$('f4w-st'),F=window.fin4;if(!m||!F)return;
+  function err(t){st.style.color='var(--red)';st.textContent=t;}
+  var a=wAccs().filter(function(x){return x.id===sel;})[0];
+  if(!a){err('// VYBER ÚČET');return;}
+  var amt=num($('f4w-a').value),note=$('f4w-n').value.trim();
+  if(!amt){err('// ZADEJ ČÁSTKU');return;}
+  if(note.length<3){err('// U VÝBĚRU JE POVINNÝ DŮVOD');$('f4w-n').focus();return;}
+  $('f4w-go').disabled=true;
+  var r=await F.move(a,'out',amt,cat+' — '+note);
+  if(r.err){var g=$('f4w-go');if(g)g.disabled=false;err(r.err);return;}
+  draft={a:'',n:''};
+  var ex=$('f4wBox');if(ex)ex.remove();
+  paint();
+}
+setInterval(function(){if(!document.hidden)try{paint();}catch(e){console.error('f4w',e);}},700);
 })();
