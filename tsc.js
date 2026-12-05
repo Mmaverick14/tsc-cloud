@@ -13755,6 +13755,10 @@ function dueDate(it,now){
     var dm=Math.min(28,Math.max(1,parseInt(it.day,10)||1));
     d=new Date(t.getFullYear(),t.getMonth(),dm);
     if(d>t)d=new Date(t.getFullYear(),t.getMonth()-1,dm);
+  }else if(it.period==='biweekly'&&it.anchor){
+    var ap=String(it.anchor).split('-'),an=new Date(+ap[0],+ap[1]-1,+ap[2]);
+    var kk=Math.max(0,Math.floor(Math.round((t-an)/864e5)/14));
+    d=new Date(an.getFullYear(),an.getMonth(),an.getDate()+14*kk);
   }else{
     var wd=parseInt(it.day,10)||0;
     while(d.getDay()!==wd)d.setDate(d.getDate()-1);
@@ -13764,12 +13768,14 @@ function dueDate(it,now){
 function nextDue(it){
   var d=dueDate(it,new Date());
   if(it.period==='monthly')d=new Date(d.getFullYear(),d.getMonth()+1,Math.min(28,Math.max(1,parseInt(it.day,10)||1)));
-  else d.setDate(d.getDate()+7);
+  else d.setDate(d.getDate()+(it.period==='biweekly'?14:7));
   return d;
 }
 function czD(d){return d.getDate()+'. '+(d.getMonth()+1)+'. '+d.getFullYear();}
 function schedTxt(it){
-  return it.period==='monthly'?'každý měsíc '+(parseInt(it.day,10)||1)+'. dne':'každý týden — '+WDN[parseInt(it.day,10)||0];
+  if(it.period==='monthly')return 'každý měsíc '+(parseInt(it.day,10)||1)+'. dne';
+  if(it.period==='biweekly')return 'každých 14 dní — '+WDN[parseInt(it.day,10)||0];
+  return 'každý týden — '+WDN[parseInt(it.day,10)||0];
 }
 async function rentCharge(id,key,manual){
   var info={},m=getMember();
@@ -13825,7 +13831,9 @@ async function rentAdd(){
   if(!name){err('Zadej název.');return;}
   if(!amt){err('Zadej částku.');return;}
   if(!acc){err('Vyber účet.');return;}
-  var it={id:uid(),name:name,amount:amt,accId:acc.id,period:RD.per==='monthly'?'monthly':'weekly',day:parseInt(RD.day,10)||0,active:true,by:m.displayName,date:nowStr()};
+  var per=RD.per==='monthly'?'monthly':(RD.per==='biweekly'?'biweekly':'weekly');
+  var it={id:uid(),name:name,amount:amt,accId:acc.id,period:per,day:parseInt(RD.day,10)||0,active:true,by:m.displayName,date:nowStr()};
+  if(per==='biweekly')it.anchor=ymd(dueDate({period:'weekly',day:it.day},new Date()));
   it.last=ymd(dueDate(it,new Date()));   /* první strhnutí až při příští splatnosti */
   try{await window.rxCas(RENT,function(a){a.push(it);return a.length>100?a.slice(-100):a;});}
   catch(e){console.error(e);err('Uložení se nepovedlo.');return;}
@@ -13870,7 +13878,7 @@ function rentRestore(){
 function vRent(m){
   var adm=isAdmin(),L=logs(),items=rents(),accs=allAccs(),byId={};
   accs.forEach(function(a){byId[a.id]=a;});
-  var perMonth=0;items.forEach(function(it){if(it.active===false)return;perMonth+=it.period==='monthly'?num(it.amount):num(it.amount)*52/12;});
+  var perMonth=0;items.forEach(function(it){if(it.active===false)return;perMonth+=it.period==='monthly'?num(it.amount):num(it.amount)*(it.period==='biweekly'?26:52)/12;});
   var h='<div class="f5-hero"><div class="k">Nájem a pravidelné platby</div><span class="f5-big">'+fmtA(r2(perMonth))+'</span>'+
     '<div class="f5-sub">přibližně měsíčně ('+items.filter(function(i){return i.active!==false;}).length+' aktivních položek)</div></div>';
   h+='<div class="f5-h"><h3>Položky</h3></div>';
@@ -13893,7 +13901,7 @@ function vRent(m){
       '<input type="number" id="r5a" class="f5-note" min="0" step="any" placeholder="Částka za jedno strhnutí"/>'+
       '<div><span class="f5-lbl">Z jakého účtu se strhává</span><select id="r5acc" class="f5-note">'+
         (accs.length?accs.map(function(a){return '<option value="'+esc(a.id)+'">'+esc(a.name)+' ('+fmtA(F().bal(a,L))+')</option>';}).join(''):'<option value="">— nejdřív založ účet —</option>')+'</select></div>'+
-      '<div class="f5-row"><select id="r5per" class="f5-note"><option value="weekly">Každý týden</option><option value="monthly">Každý měsíc</option></select>'+
+      '<div class="f5-row"><select id="r5per" class="f5-note"><option value="weekly">Každý týden</option><option value="biweekly">Každých 14 dní</option><option value="monthly">Každý měsíc</option></select>'+
       '<select id="r5day" class="f5-note">'+dayOpts+'</select></div>'+
       '<div class="f5-sub">První strhnutí proběhne při příští splatnosti. Strhává se automaticky, když je v ten den někdo přihlášený. Zůstatek účtu může jít do mínusu.</div>'+
       '<button type="button" class="f5-btn wide" data-a="rentadd">Přidat nájem</button><div id="r5St" class="f5-msg"></div></div>';
