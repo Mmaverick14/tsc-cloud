@@ -13743,6 +13743,166 @@ function vUsd(m){
     (hist.length?'<div>'+hist.map(function(x){return txRow(x,byId[x.accId].name);}).join('')+'</div>':'<div class="f5-empty">Zatím nic nezapsáno.</div>');
 }
 
+/* ───────── NÁJEM: pravidelné platby strhávané z účtu ───────── */
+var RENT='rent_items',RD={n:'',a:'',acc:'',per:'weekly',day:'1'},rentBusy=false;
+var WDN=['neděli','pondělí','úterý','středu','čtvrtek','pátek','sobotu'];
+var WDO=[1,2,3,4,5,6,0];
+function rents(){return arr(DB.get(RENT));}
+function allAccs(){return arr(DB.get('fin4_acc'));}
+function dueDate(it,now){
+  var t=new Date(now.getFullYear(),now.getMonth(),now.getDate()),d=new Date(t);
+  if(it.period==='monthly'){
+    var dm=Math.min(28,Math.max(1,parseInt(it.day,10)||1));
+    d=new Date(t.getFullYear(),t.getMonth(),dm);
+    if(d>t)d=new Date(t.getFullYear(),t.getMonth()-1,dm);
+  }else{
+    var wd=parseInt(it.day,10)||0;
+    while(d.getDay()!==wd)d.setDate(d.getDate()-1);
+  }
+  return d;
+}
+function nextDue(it){
+  var d=dueDate(it,new Date());
+  if(it.period==='monthly')d=new Date(d.getFullYear(),d.getMonth()+1,Math.min(28,Math.max(1,parseInt(it.day,10)||1)));
+  else d.setDate(d.getDate()+7);
+  return d;
+}
+function czD(d){return d.getDate()+'. '+(d.getMonth()+1)+'. '+d.getFullYear();}
+function schedTxt(it){
+  return it.period==='monthly'?'každý měsíc '+(parseInt(it.day,10)||1)+'. dne':'každý týden — '+WDN[parseInt(it.day,10)||0];
+}
+async function rentCharge(id,key,manual){
+  var info={},m=getMember();
+  try{
+    await window.rxCas(RENT,function(a){
+      var t=a.filter(function(x){return x.id===id;})[0];
+      if(!t||(!manual&&t.last===key)){info.skip=1;return false;}
+      info.t=JSON.parse(JSON.stringify(t));
+      if(!manual)t.last=key;
+      return a;
+    });
+  }catch(e){console.error('rent claim',e);return;}
+  if(info.skip)return;
+  var it=info.t,acc=allAccs().filter(function(x){return x.id===it.accId;})[0];
+  if(!acc){toast('Nájem „'+it.name+'“: účet už neexistuje','error',5000);return;}
+  var after=0;
+  try{
+    await window.rxCas('fin4_log',function(L){
+      var bal=F().bal(acc,L);
+      L.push({id:uid(),accId:acc.id,type:'out',amount:it.amount,note:'Nájem — '+it.name+(manual?' (ručně)':''),
+        memberId:'system',memberName:manual&&m?m.displayName:'Nájem (automaticky)',date:nowStr(),ts:Date.now(),rentId:it.id});
+      after=r2(bal-it.amount);
+      return L.length>5000?L.slice(-5000):L;
+    });
+  }catch(e){console.error('rent log',e);toast('Nájem „'+it.name+'“ se nepodařilo odečíst z účtu','error',5000);return;}
+  addLog('acct4','Nájem „'+it.name+'“ '+fmtA(it.amount)+' odečten z účtu '+acc.name+'. Zůstatek: '+fmtA(after)+'.',{
+    embed:rich(after<0?C_RED:C_ORANGE,'🏠 NÁJEM STRŽEN Z ÚČTU',null,
+      [['🏷 Položka',it.name],['🏦 Účet',acc.name],['💰 Částka',fmtA(it.amount)],['📊 Zůstatek účtu',fmtA(after)+(after<0?' ⚠ záporný':'')]],{by:manual&&m?m.displayName:'Automaticky'})});
+  lastSig='';
+  try{render(true);}catch(e){}
+}
+async function rentTick(){
+  if(rentBusy||document.hidden||!window.currentMemberId||!sb||!DB.cache||DB.cache.members===undefined||!F())return;
+  rentBusy=true;
+  try{
+    var list=rents(),now=new Date();
+    for(var i=0;i<list.length;i++){
+      var it=list[i];if(it.active===false)continue;
+      var key=ymd(dueDate(it,now));
+      if(it.last!==key)await rentCharge(it.id,key,false);
+    }
+  }catch(e){console.error('rentTick',e);}
+  rentBusy=false;
+}
+setInterval(rentTick,60000);setTimeout(rentTick,9000);
+
+async function rentAdd(){
+  var m=getMember();
+  if(!m||!isAdmin()){toast('Nájem smí nastavovat jen vedení','error');return;}
+  var st=$('r5St');
+  function err(t){if(st){st.className='f5-msg';st.textContent=t;}}
+  var name=String(RD.n||'').trim().slice(0,40),amt=num(RD.a),acc=allAccs().filter(function(x){return x.id===RD.acc;})[0];
+  if(!name){err('Zadej název.');return;}
+  if(!amt){err('Zadej částku.');return;}
+  if(!acc){err('Vyber účet.');return;}
+  var it={id:uid(),name:name,amount:amt,accId:acc.id,period:RD.per==='monthly'?'monthly':'weekly',day:parseInt(RD.day,10)||0,active:true,by:m.displayName,date:nowStr()};
+  it.last=ymd(dueDate(it,new Date()));   /* první strhnutí až při příští splatnosti */
+  try{await window.rxCas(RENT,function(a){a.push(it);return a.length>100?a.slice(-100):a;});}
+  catch(e){console.error(e);err('Uložení se nepovedlo.');return;}
+  RD.n='';RD.a='';
+  addLog('acct4',m.displayName+' přidal nájem „'+name+'“ '+fmtA(amt)+' z účtu '+acc.name+' ('+schedTxt(it)+').',{noDiscord:true});
+  toast('Nájem přidán ✓ — první strhnutí '+czD(nextDue(it)),'success',4500);
+  lastSig='';render(true);
+}
+function rentDel(id){
+  var it=rents().filter(function(x){return x.id===id;})[0];if(!it||!isAdmin())return;
+  function go(){
+    window.rxCas(RENT,function(a){return a.filter(function(x){return x.id!==id;});}).then(function(){
+      addLog('acct4',getMember().displayName+' smazal nájem „'+it.name+'“.',{noDiscord:true});
+      toast('Nájem smazán','info');lastSig='';render(true);
+    }).catch(function(e){console.error(e);toast('Smazání se nepovedlo','error');});
+  }
+  if(typeof window.tscDialog==='function')window.tscDialog({title:'⚠ SMAZAT NÁJEM?',text:esc(it.name)+'<div class="tsc-sub">Už se nebude strhávat. Dosavadní platby v historii zůstanou.</div>',ok:'SMAZAT',danger:true,cancel:'ZRUŠIT'},go);
+  else if(window.confirm('Smazat nájem?'))go();
+}
+function rentNow(id){
+  var it=rents().filter(function(x){return x.id===id;})[0];if(!it||!isAdmin())return;
+  function go(){rentCharge(id,'',true);}
+  if(typeof window.tscDialog==='function')window.tscDialog({title:'💸 STRHNOUT TEĎ?',text:esc(it.name+' — '+fmtA(it.amount))+'<div class="tsc-sub">Odečte se z účtu hned, mimo pravidelný termín.</div>',ok:'STRHNOUT',cancel:'ZRUŠIT'},go);
+  else go();
+}
+function rentToggle(id){
+  if(!isAdmin())return;
+  window.rxCas(RENT,function(a){var t=a.filter(function(x){return x.id===id;})[0];if(!t)return false;
+    t.active=t.active===false;if(t.active)t.last=ymd(dueDate(t,new Date()));return a;})
+  .then(function(){lastSig='';render(true);}).catch(function(e){console.error(e);});
+}
+function rentDraft(t){
+  var map={r5n:'n',r5a:'a',r5acc:'acc',r5per:'per',r5day:'day'};
+  if(!t||!map[t.id])return false;
+  RD[map[t.id]]=t.value;
+  if(t.id==='r5per'){RD.day='1';render(true);}
+  return true;
+}
+function rentRestore(){
+  [['r5n','n'],['r5a','a'],['r5acc','acc'],['r5per','per'],['r5day','day']].forEach(function(p){var e=$(p[0]);if(e)e.value=RD[p[1]];});
+}
+function vRent(m){
+  var adm=isAdmin(),L=logs(),items=rents(),accs=allAccs(),byId={};
+  accs.forEach(function(a){byId[a.id]=a;});
+  var perMonth=0;items.forEach(function(it){if(it.active===false)return;perMonth+=it.period==='monthly'?num(it.amount):num(it.amount)*52/12;});
+  var h='<div class="f5-hero"><div class="k">Nájem a pravidelné platby</div><span class="f5-big">'+fmtA(r2(perMonth))+'</span>'+
+    '<div class="f5-sub">přibližně měsíčně ('+items.filter(function(i){return i.active!==false;}).length+' aktivních položek)</div></div>';
+  h+='<div class="f5-h"><h3>Položky</h3></div>';
+  h+=items.length?items.map(function(it){
+    var acc=byId[it.accId],off=it.active===false,nd=nextDue(it);
+    return '<div class="f5-fee"'+(off?' style="opacity:.55"':'')+'><span class="m">'+esc(it.name)+
+      '<small>z účtu '+esc(acc?acc.name:'(smazaný účet)')+' · '+schedTxt(it)+(off?' · POZASTAVENO':' · příště '+czD(nd))+'</small></span>'+
+      '<span class="a">'+fmtA(it.amount)+'</span>'+
+      (adm?'<button type="button" class="f5-btn ghost" data-a="rentnow" data-id="'+esc(it.id)+'">Strhnout teď</button>'+
+           '<button type="button" class="f5-btn ghost" data-a="renttg" data-id="'+esc(it.id)+'">'+(off?'▶':'⏸')+'</button>'+
+           '<button type="button" class="f5-btn ghost" data-a="rentdel" data-id="'+esc(it.id)+'">✕</button>':'')+'</div>';
+  }).join(''):'<div class="f5-empty">Zatím žádný nájem'+(adm?' — přidej první níže.':'.')+'</div>';
+  if(adm){
+    if(!allAccs().some(function(a){return a.id===RD.acc;}))RD.acc=accs[0]?accs[0].id:'';
+    var dayOpts=RD.per==='monthly'
+      ?Array.apply(null,Array(28)).map(function(_,i){return '<option value="'+(i+1)+'">'+(i+1)+'. dne v měsíci</option>';}).join('')
+      :WDO.map(function(d){return '<option value="'+d+'">'+WDN[d]+'</option>';}).join('');
+    h+='<div class="f5-h"><h3>Přidat nájem</h3></div><div class="f5-form">'+
+      '<input type="text" id="r5n" class="f5-note" maxlength="40" placeholder="Název (např. Nájem dílny)"/>'+
+      '<input type="number" id="r5a" class="f5-note" min="0" step="any" placeholder="Částka za jedno strhnutí"/>'+
+      '<div><span class="f5-lbl">Z jakého účtu se strhává</span><select id="r5acc" class="f5-note">'+
+        (accs.length?accs.map(function(a){return '<option value="'+esc(a.id)+'">'+esc(a.name)+' ('+fmtA(F().bal(a,L))+')</option>';}).join(''):'<option value="">— nejdřív založ účet —</option>')+'</select></div>'+
+      '<div class="f5-row"><select id="r5per" class="f5-note"><option value="weekly">Každý týden</option><option value="monthly">Každý měsíc</option></select>'+
+      '<select id="r5day" class="f5-note">'+dayOpts+'</select></div>'+
+      '<div class="f5-sub">První strhnutí proběhne při příští splatnosti. Strhává se automaticky, když je v ten den někdo přihlášený. Zůstatek účtu může jít do mínusu.</div>'+
+      '<button type="button" class="f5-btn wide" data-a="rentadd">Přidat nájem</button><div id="r5St" class="f5-msg"></div></div>';
+  }
+  var hist=L.filter(function(x){return x.rentId;}).sort(function(a,b){return (b.ts||0)-(a.ts||0);}).slice(0,20);
+  h+='<div class="f5-h"><h3>Poslední strhnutí</h3></div>'+(hist.length?'<div>'+hist.map(function(x){return txRow(x,byId[x.accId]?byId[x.accId].name:'Účet');}).join('')+'</div>':'<div class="f5-empty">Zatím nic nebylo strženo.</div>');
+  return h;
+}
+
 /* ───────── zápis vkladu / výběru ───────── */
 async function submit(){
   var m=getMember(),f=F();if(!m||!f)return;
@@ -13767,7 +13927,7 @@ async function submit(){
 function build(){
   var host=$('mt-finance');if(!host||$('fin5Root'))return;
   var d=document.createElement('div');d.id='fin5Root';d.className='f5';
-  d.innerHTML='<div class="f5-tabs">'+[['over','Přehled'],['fee','Příspěvek'],['usd','Dolary']].map(function(t){
+  d.innerHTML='<div class="f5-tabs">'+[['over','Přehled'],['fee','Příspěvek'],['usd','Dolary'],['rent','Nájem']].map(function(t){
     return '<button type="button" data-a="tab" data-v="'+t[0]+'">'+t[1]+'</button>';}).join('')+'</div><div id="f5Body" class="f5-body"></div>';
   var ph=host.querySelector('.ph');
   if(ph)ph.after(d);else host.insertBefore(d,host.firstChild);
@@ -13775,6 +13935,10 @@ function build(){
     var b=e.target.closest('[data-a]');if(!b||b.disabled)return;
     var a=b.getAttribute('data-a'),v=b.getAttribute('data-v'),id=b.getAttribute('data-id');
     if(a==='submit'){submit();return;}
+    if(a==='rentadd'){rentAdd();return;}
+    if(a==='rentdel'){rentDel(id);return;}
+    if(a==='rentnow'){rentNow(id);return;}
+    if(a==='renttg'){rentToggle(id);return;}
     if(a==='tab')tab=v;
     else if(a==='go'){tab='usd';mode=v;}
       else if(a==='acc'){
@@ -13789,6 +13953,7 @@ function build(){
     render(true);
   });
   d.addEventListener('input',function(e){
+    if(rentDraft(e.target))return;
     if(e.target.id==='f5a')draft.a=e.target.value;
     else if(e.target.id==='f5n')draft.n=e.target.value;
   });
@@ -13801,16 +13966,17 @@ function render(force){
   if(!force&&a&&body.contains(a)&&/^(INPUT|TEXTAREA)$/.test(a.tagName))return;
   var bank=$('bankCardM');
   var sig=[tab,mode,sel,cat.in,cat.out,
-    JSON.stringify(DB.cache.fin4_acc||''),JSON.stringify(DB.cache.fin4_log||''),JSON.stringify(DB.cache.finance||''),
+    JSON.stringify(DB.cache.fin4_acc||''),JSON.stringify(DB.cache.fin4_log||''),JSON.stringify(DB.cache.rent_items||''),JSON.stringify(DB.cache.finance||''),
     JSON.stringify(DB.cache.finsettings||''),JSON.stringify(DB.cache.incomes||''),JSON.stringify(DB.cache.acctlog||''),
     tab==='fee'&&bank?bank.innerHTML:''].join('|');
   if(!force&&sig===lastSig)return;
   lastSig=sig;
   var ea=$('f5a'),en=$('f5n');if(ea)draft.a=ea.value;if(en)draft.n=en.value;
-  body.innerHTML=tab==='fee'?vFee(m):tab==='usd'?vUsd(m):vOver(m);
+  body.innerHTML=tab==='fee'?vFee(m):tab==='usd'?vUsd(m):tab==='rent'?vRent(m):vOver(m);
   document.querySelectorAll('#fin5Root .f5-tabs button').forEach(function(b){b.classList.toggle('on',b.getAttribute('data-v')===tab);});
   if($('f5a'))$('f5a').value=draft.a;
   if($('f5n'))$('f5n').value=draft.n;
+  if(tab==='rent')rentRestore();
   if(tab==='fee'&&bank){
     var slot=$('f5Bank');
     if(slot)slot.innerHTML='<div class="bank-card">'+bank.innerHTML+'</div>';
