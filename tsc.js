@@ -1674,15 +1674,29 @@ function genNewRadios(){
 }
 function regenRadios(){
   if(!canRegenRadios()){toast('Nové frekvence smí generovat jen Mastermind, Overseer, Counselor, Devil\'s Advocate, Advisor a Captain','error');return;}
-  if(!confirm('Vygenerovat nové frekvence hned teď? Staré přestanou platit.'))return;
-  var m=getMember();var who=m?m.displayName:'Admin';
-  var f=genNewRadios();
-  addLog('radio','Nové frekvence (vygeneroval '+who+') — Primární: '+f.primary+', Sekundární: '+f.secondary+', Akce: '+f.action+'.',
-    {embed:radioEmbed('📻 Nové frekvence vysílaček','Vygeneroval: **'+who+'**\nStaré frekvence přestávají platit.',f)});
-  toast('Nové frekvence vygenerovány','success');
-  renderAdminRadio();
-  var act=document.querySelector('#memberScreen.active .mt.active');
-  if(act&&act.id==='mt-radio')renderMyRadio();
+  function run(reason){
+    reason=String(reason||'').trim().slice(0,300);
+    var m=getMember();var who=m?m.displayName:'Admin';
+    var f=genNewRadios();
+    var st=DB.get('settings')||{};
+    var ping=st.memberRoleId?'<@&'+st.memberRoleId+'>':'';
+    if(!ping)toast('V Nastavení chybí ID role Member — označení se neodešle','error',4500);
+    var em=radioEmbed('📻 Nové frekvence vysílaček','Vygeneroval: **'+who+'**\nStaré frekvence přestávají platit.',f);
+    if(reason)em.fields.push({name:'📝 Důvod změny',value:reason,inline:false});
+    addLog('radio','Nové frekvence (vygeneroval '+who+(reason?', důvod: '+reason:'')+') — Primární: '+f.primary+', Sekundární: '+f.secondary+', Akce: '+f.action+'.',
+      {extraPing:ping,embed:em});
+    toast('Nové frekvence vygenerovány','success');
+    renderAdminRadio();
+    var act=document.querySelector('#memberScreen.active .mt.active');
+    if(act&&act.id==='mt-radio')renderMyRadio();
+  }
+  if(typeof window.tscDialog==='function'){
+    window.tscDialog({title:'📻 NOVÉ FREKVENCE',text:'Vygenerovat nové frekvence hned teď? Staré přestanou platit.<div class="tsc-sub">Důvod změny (nepovinné) — ukáže se na Discordu, Member bude označen.</div>',input:true,value:'',ok:'VYGENEROVAT',cancel:'ZRUŠIT'},function(v){run(v);});
+  }else{
+    var r=prompt('Důvod změny frekvencí (nepovinné):','');
+    if(r===null)return;
+    run(r);
+  }
 }
 
 var RADIO_DEF_TIMES=['15:00','17:00'];
@@ -13899,18 +13913,54 @@ function rentDraft(t){
 function rentRestore(){
   [['r5n','n'],['r5a','a'],['r5acc','acc'],['r5per','per'],['r5every','every'],['r5start','start']].forEach(function(p){var e=$(p[0]);if(e)e.value=RD[p[1]];});
 }
+/* všechna strhnutí položky v intervalu <from,to> (včetně) */
+function occIn(it,from,to){
+  var out=[],d,k;
+  if(it.start){
+    var s=pYmd(it.start);
+    if(it.period==='months'){
+      var e=everyOf(it);
+      for(k=0;k<600;k++){d=addM(s,k*e);if(d>to)break;if(d>=from)out.push(d);}
+    }else{
+      var st=stepDays(it),k0=s<from?Math.floor(Math.round((from-s)/864e5)/st):0;
+      for(k=k0;k<k0+400;k++){d=new Date(s.getFullYear(),s.getMonth(),s.getDate()+k*st);if(d>to)break;if(d>=from)out.push(d);}
+    }
+    return out;
+  }
+  if(it.period==='monthly'){
+    var dm=Math.min(28,Math.max(1,parseInt(it.day,10)||1));
+    d=new Date(from.getFullYear(),from.getMonth(),dm);
+    if(d>=from&&d<=to)out.push(d);
+    return out;
+  }
+  var wd=parseInt(it.day,10)||0,an=(it.period==='biweekly'&&it.anchor)?pYmd(it.anchor):null;
+  for(d=new Date(from);d<=to;d.setDate(d.getDate()+1)){
+    if(d.getDay()!==wd)continue;
+    if(an){var df=Math.round((d-an)/864e5);if(df<0||df%14)continue;}
+    out.push(new Date(d));
+  }
+  return out;
+}
 function vRent(m){
   var adm=isAdmin(),L=logs(),items=rents(),accs=allAccs(),byId={};
   accs.forEach(function(a){byId[a.id]=a;});
-  var perMonth=0;
+  var now=new Date(),today=new Date(now.getFullYear(),now.getMonth(),now.getDate());
+  var mFrom=new Date(now.getFullYear(),now.getMonth(),1),mTo=new Date(now.getFullYear(),now.getMonth()+1,0);
+  var oneSum=0,monthTot=0,monthLeft=0,monthCnt=0,perMonth=0,act=0;
   items.forEach(function(it){
     if(it.active===false)return;
+    act++;
     var a=num(it.amount),e=everyOf(it);
+    oneSum+=a;
+    occIn(it,mFrom,mTo).forEach(function(d){monthTot+=a;monthCnt++;if(d>=today)monthLeft+=a;});
     perMonth+=it.start?(it.period==='months'?a/e:it.period==='weeks'?a*(52/12)/e:a*(365/12)/e)
                       :(it.period==='monthly'?a:a*(it.period==='biweekly'?26:52)/12);
   });
-  var h='<div class="f5-hero"><div class="k">Nájem a pravidelné platby</div><span class="f5-big">'+fmtA(r2(perMonth))+'</span>'+
-    '<div class="f5-sub">přibližně měsíčně ('+items.filter(function(i){return i.active!==false;}).length+' aktivních položek)</div></div>';
+  var h='<div class="f5-hero"><div class="k">Součet jedné splátky všech položek</div><span class="f5-big">'+fmtA(r2(oneSum))+'</span>'+
+    '<div class="f5-sub">'+act+' aktivních položek, každá se strhává podle svého rozpisu</div>'+
+    '<div class="f5-minis"><div><span>Tento měsíc se strhne celkem ('+monthCnt+'×)</span><b>'+fmtA(r2(monthTot))+'</b></div>'+
+    '<div><span>Z toho ještě zbývá do konce měsíce</span><b>'+fmtA(r2(monthLeft))+'</b></div>'+
+    '<div><span>Průměr za měsíc (roční průměr)</span><b>'+fmtA(r2(perMonth))+'</b></div></div></div>';
   h+='<div class="f5-h"><h3>Položky</h3></div>';
   h+=items.length?items.map(function(it){
     var acc=byId[it.accId],off=it.active===false,nd=nextDue(it);
