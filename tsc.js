@@ -14083,3 +14083,124 @@ setInterval(function(){
   try{render(false);}catch(e){console.error('fin5',e);}
 },1200);
 })();
+
+/* ===== KONTAKTY: společní partneři pro celou frakci ===== */
+(function(){
+'use strict';
+var K='contacts_shared';
+function arr(a){return Array.isArray(a)?a:[];}
+function list(){return arr(DB.get(K));}
+function norm(c){return String(c.nick||'').toLowerCase().trim()+'|'+String(c.phone||'').replace(/\D/g,'');}
+function ready(){return !!currentMemberId&&!!sb&&!!DB.cache&&DB.cache.members!==undefined;}
+function canDel(c){var m=getMember();return !!m&&(isAdmin()||c.byId===m.id);}
+
+/* jednorázové sloučení starých kontaktů všech členů */
+var busy=false;
+async function migrate(){
+  if(busy||!ready()||DB.cache.contacts_mig)return;
+  busy=true;
+  try{
+    var old=DB.get('contacts')||{},members=DB.get('members')||[];
+    await window.rxCas(K,function(a){
+      var seen={},ch=false;a.forEach(function(x){seen[norm(x)]=1;});
+      Object.keys(old).forEach(function(mid){
+        var mm=members.filter(function(x){return x.id===mid;})[0];
+        arr(old[mid]).forEach(function(c){
+          var k=norm(c);if(seen[k])return;seen[k]=1;
+          a.push(Object.assign({},c,{id:uid(),byId:mid,byName:mm?mm.displayName:''}));ch=true;
+        });
+      });
+      return ch?a:false;
+    });
+    DB.set('contacts_mig',true);
+  }catch(e){console.error('contacts migrate',e);}
+  busy=false;
+}
+setInterval(migrate,3000);
+
+/* přidání */
+window.addContact=async function(){
+  var m=getMember();if(!m)return;
+  var nick=ctEl('cNick').value.trim(),phoneRaw=ctEl('cPhone').value,st=ctEl('contactStatus');
+  if(!nick||!phoneDigits(phoneRaw)){st.textContent='// VYPLŇTE POVINNÁ POLE';return;}
+  var rec={id:uid(),nick:nick,phone:phoneFmt(phoneRaw),first:ctEl('cFirst').value.trim(),last:ctEl('cLast').value.trim(),
+    note:ctEl('cNote').value.trim(),tag:ctEl('cTag').value,byId:m.id,byName:m.displayName,date:nowStr()};
+  try{await window.rxCas(K,function(a){a.push(rec);return a;});}
+  catch(e){console.error(e);toast('Uložení se nepovedlo, zkus to znovu','error');return;}
+  ['cNick','cFirst','cLast','cNote'].forEach(function(i){ctEl(i).value='';});
+  ctEl('cPhone').value='()';
+  st.textContent='// PŘIDÁNO';setTimeout(function(){st.textContent='';},2000);
+  toast(nick+' přidán','success');renderContacts();
+};
+/* smazání */
+window.deleteContactS=function(id){
+  var c=list().filter(function(x){return x.id===id;})[0];if(!c||!canDel(c))return;
+  window.rxCas(K,function(a){return a.filter(function(x){return x.id!==id;});})
+    .then(function(){toast('Kontakt smazán','info');renderContacts();})
+    .catch(function(e){console.error(e);toast('Smazání se nepovedlo','error');});
+};
+/* změna štítku */
+window.ctEditTagS=function(id,btn){
+  var c=list().filter(function(x){return x.id===id;})[0];if(!c)return;
+  var sel=document.createElement('select');sel.className='ct-tagsel';
+  sel.innerHTML='<option value="">— bez štítku —</option>'+ctTags().map(function(t){return '<option value="'+esc(t.id)+'"'+(c.tag===t.id?' selected':'')+'>'+esc(t.name)+'</option>';}).join('');
+  btn.replaceWith(sel);sel.focus();
+  sel.onchange=function(){
+    window.rxCas(K,function(a){var t=a.filter(function(x){return x.id===id;})[0];if(!t)return false;t.tag=sel.value;return a;})
+      .then(renderContacts).catch(console.error);
+  };
+  sel.onblur=function(){renderContacts();};
+};
+
+/* vykreslení (nahrazuje původní) */
+window.renderPartnerContacts=function(m){
+  var tags=ctTags();
+  if(ctTagF!=='all'&&!ctTagById(ctTagF))ctTagF='all';
+  var mgr=ctEl('ctTagMgr');
+  if(mgr){
+    mgr.classList.toggle('hidden',!isAdmin());
+    var ch=ctEl('ctTagChips');
+    if(ch)ch.innerHTML=tags.length?tags.map(function(t){
+      return '<span class="ht-chip" style="border-color:'+ctColor(t)+'">'+esc(t.name)+'<button title="Smazat štítek" onclick="ctDelTag(\''+t.id+'\')">✕</button></span>';
+    }).join(''):'<span class="smsg" style="color:var(--text)">Zatím žádné štítky — vytvoř první níže.</span>';
+  }
+  var sel=ctEl('cTag');
+  if(sel&&document.activeElement!==sel){
+    var cur=sel.value;
+    sel.innerHTML='<option value="">— bez štítku —</option>'+tags.map(function(t){return '<option value="'+esc(t.id)+'">'+esc(t.name)+'</option>';}).join('');
+    sel.value=tags.some(function(t){return t.id===cur;})?cur:'';
+  }
+  var fl=ctEl('ctFilter');
+  if(fl)fl.innerHTML=tags.length?'<button class="wf'+(ctTagF==='all'?' active':'')+'" onclick="ctSetTag(\'all\')">VŠE</button>'+tags.map(function(t){
+    return '<button class="wf'+(ctTagF===t.id?' active':'')+'" style="--tc:'+ctColor(t)+'" onclick="ctSetTag(\''+t.id+'\')">'+esc(t.name.toUpperCase())+'</button>';
+  }).join(''):'';
+  var hd=document.querySelector('#ctPartners > .sh');if(hd)hd.textContent='// PARTNEŘI A KONTAKTY FRAKCE';
+  var el=ctEl('contactsList');if(!el)return;
+  var all=list().slice().reverse();
+  var rows=all.filter(function(c){return ctTagF==='all'||c.tag===ctTagF;});
+  if(!rows.length){el.innerHTML='<div class="empty-s">// '+(all.length?'V tomto štítku nikdo není':'Žádné kontakty')+'</div>';return;}
+  el.innerHTML=rows.map(function(c){
+    var t=ctTagById(c.tag),full=((c.first||'')+' '+(c.last||'')).trim();
+    return '<div class="contact-card"'+(t?' style="--ct:'+ctColor(t)+'"':'')+'>'+
+      '<div class="ct-hex">'+esc(String(c.nick||'?').charAt(0).toUpperCase())+'</div>'+
+      '<div class="contact-info">'+
+        '<div class="contact-nick">'+esc(c.nick)+' <button type="button" class="ct-tag'+(t?'':' none')+'" title="Změnit štítek" onclick="ctEditTagS(\''+esc(c.id)+'\',this)">'+(t?esc(t.name):'+ ŠTÍTEK')+'</button></div>'+
+        (full?'<div class="contact-name">'+esc(full)+'</div>':'')+
+        (c.note?'<div class="ct-note">'+esc(c.note)+'</div>':'')+
+        '<button type="button" class="ct-phone" title="Kliknutím zkopíruješ" data-cp="'+esc(c.phone)+'" onclick="ctCopy(this.dataset.cp)">'+esc(c.phone)+'</button>'+
+        (c.byName?'<div class="ct-note" style="font-size:.72rem;color:var(--muted)">přidal: '+esc(c.byName)+'</div>':'')+
+      '</div>'+
+      (canDel(c)?'<button class="btn-micro del" title="Smazat kontakt" onclick="deleteContactS(\''+esc(c.id)+'\')">✕</button>':'')+
+    '</div>';
+  }).join('');
+};
+
+/* průběžné překreslení, ať se nové kontakty od ostatních ukážou */
+setInterval(function(){
+  var t=document.getElementById('mt-contacts');
+  if(document.hidden||!getMember()||!t||!t.classList.contains('active'))return;
+  var a=document.activeElement;
+  if(a&&/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName))return;
+  try{renderContacts();}catch(e){}
+},2000);
+})();
