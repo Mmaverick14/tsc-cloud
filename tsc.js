@@ -14202,5 +14202,5 @@ setInterval(function(){
   var a=document.activeElement;
   if(a&&/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName))return;
   try{renderContacts();}catch(e){}
-},2000);
+},92000);
 })();
