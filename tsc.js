@@ -1132,7 +1132,7 @@ function renderMemberWarehouse(){
 function stockAlert(item,before){
   if(!item||item.qty>=before)return;
   if(item.cat==='drugs')return; // drogy se do Discordu nehlásí
-  var min=Math.max(1,item.min||0);
+  var min=item.keep===false?0:Math.max(1,item.min||0);
   if(item.qty===0&&before>0){
     addLog('wh','Došla zásoba: '+item.name+' (0 ks) — je potřeba doplnit.',{img:item.img,pingCat:item.cat,plain:true,icon:'🚨'});
   }else if(min>0&&item.qty<=min&&before>min){
@@ -9047,14 +9047,15 @@ function setC(key,val){force=true;try{DB.cache[key]=val;}finally{force=false;}}
 /* ───────── 2) data ───────── */
 function raw(){var c=DB.cache,out=[];Object.keys(c).forEach(function(k){if(k.indexOf(K)===0&&c[k])out.push(c[k]);});return out;}
 function items(){
-  return raw().filter(function(x){return !x.del;}).map(function(x){return x.min===1?x:Object.assign({},x,{min:1});}).sort(function(a,b){
+  return raw().filter(function(x){return !x.del;}).map(function(x){var k=keepOf(x);return x.min===k?x:Object.assign({},x,{min:k});}).sort(function(a,b){
     return (a.ord||0)-(b.ord||0)||String(a.name).localeCompare(String(b.name),'cs');});
 }
 function deleted(){return raw().filter(function(x){return x.del;}).sort(function(a,b){return (b.delTs||0)-(a.delTs||0);});}
-function get(id){var x=DB.cache[K+id];if(!x||x.del)return null;return x.min===1?x:Object.assign({},x,{min:1});}
-function isLow(i){var q=+i.qty||0,mn=1;return q===0||q<=mn;}
+function get(id){var x=DB.cache[K+id];if(!x||x.del)return null;var k=keepOf(x);return x.min===k?x:Object.assign({},x,{min:k});}
+function isLow(i){var q=+i.qty||0,mn=keepOf(i);return q===0||q<=mn;}
 function isPh(v){return String(v||'').split('/').pop()===PH;}
 function maxOrd(){return raw().reduce(function(m,x){return Math.max(m,x.ord||0);},0);}
+function keepOf(i){return i&&i.keep===false?0:1;}
 
 /* kompatibilita: ostatní kód čte DB.get('warehouse') a někdy do něj zapisuje */
 var _get=DB.get;
@@ -9117,14 +9118,14 @@ async function pullAll(){
 /* změna množství o delta; vrací {ok,before,after,item} nebo {ok:false,err} */
 async function adjust(id,delta){
   var before=0,after=0,err='';
-  opt(id,function(o){if(delta<0&&(+o.qty||0)+delta<1)return;o.qty=Math.max(0,(+o.qty||0)+delta);o.min=Math.max(1,+o.min||1);});
+  opt(id,function(o){var k=keepOf(o);if(delta<0&&(+o.qty||0)+delta<k)return;o.qty=Math.max(0,(+o.qty||0)+delta);o.min=k;});
   var r;
   try{
     r=await write(id,function(it){
       if(!it||it.del){err='gone';return false;}
-      before=+it.qty||0;
-      if(delta<0&&before+delta<1){err='low';return false;}it.min=Math.max(1,+it.min||1);
-      it.qty=before+delta;after=it.qty;return it;});
+      before=+it.qty||0;var k=keepOf(it);
+      if(delta<0&&before+delta<k){err='low';return false;}
+      it.min=k;it.qty=before+delta;after=it.qty;return it;});
   }catch(e){console.error('sklad adjust',e);return {ok:false,err:'net'};}
   if(r.aborted)return {ok:false,err:err};
   return {ok:true,before:before,after:after,item:r.val};
@@ -9239,7 +9240,7 @@ function ensure(scope){
   if(!t.dataset.v2){
     var ph=t.querySelector('.ph');t.innerHTML='';
     if(ph){ph.innerHTML='<div class="pt">📦 // SKLAD</div>';t.appendChild(ph);}
-    t.insertAdjacentHTML('beforeend','<div class="wh-rule" role="alert">⚠️ VE SKLADU MUSÍ VŽDY ZŮSTAT MINIMÁLNĚ 1 KUS KAŽDÉ POLOŽKY poslední kus nikdy nebrat ! ⚠️</div>');
+    t.insertAdjacentHTML('beforeend','<div class="wh-rule" role="alert">⚠️ VE SKLADU MUSÍ ZŮSTAT MINIMÁLNĚ 1 KUS U POLOŽEK S POJISTKOU 🔒 — poslední kus nikdy nebrat! ⚠️</div>');
     var adm=scope==='a';
     t.insertAdjacentHTML('beforeend','<div class="wh2" id="whRoot'+(adm?'A':'M')+'">'+
       '<div class="wh2-stats"></div>'+
@@ -9292,17 +9293,17 @@ function view(scope){
   return out;
 }
 function card(i,adm){
-  var q=+i.qty||0,mn=1,cls=q===0?' empty':(q<=mn?' low':'');
+  var q=+i.qty||0,mn=keepOf(i),cls=q===0?' empty':(q<=mn?' low':'');
   var img=i.img?'<img data-ph="1" src="'+esc(imgSrc(i.img))+'" alt="" loading="lazy"/>':'<span class="wh-icon">?</span>';
   var wait=isPh(i.img)?'<div class="wh2-wait">📷 Čeká na foto'+(i.photoByName?' — doplní '+esc(i.photoByName):'')+'</div>':'';
   var id=esc(i.id);
   return '<div class="wh2-card'+cls+'">'+
     '<div class="wh2-img">'+img+'</div><div class="wh2-cat">'+esc(CAT[i.cat]||i.cat)+'</div>'+
     '<div class="wh2-name">'+esc(i.name)+'</div>'+(i.note?'<div class="wh2-note">'+esc(i.note)+'</div>':'')+wait+
-    '<div class="wh2-qty"><span class="wh2-n">'+q+'</span><span class="wh2-u">KS</span>'+(mn>0?'<span class="wh2-m">limit '+mn+'</span>':'')+'</div>'+
+    '<div class="wh2-qty"><span class="wh2-n">'+q+'</span><span class="wh2-u">KS</span>'+(mn>0?'<span class="wh2-m">🔒 limit '+mn+'</span>':'<span class="wh2-m">bez pojistky</span>')+'</div>'+
     (mn>0?'<div class="wh2-lvl"><i style="width:'+Math.min(100,Math.round(q/(mn*2)*100))+'%"></i></div>':'')+
     (q===0?'<div class="wh2-flag bad">DOŠLO</div>':(cls?'<div class="wh2-flag">NÍZKÁ ZÁSOBA</div>':''))+
-    '<div class="wh2-act"><button class="btn-acc small" data-a="take" data-id="'+id+'"'+(q<=1?' disabled title="Poslední kus musí ve skladu zůstat"':'')+'>⬇ VZÍT</button>'+
+    '<div class="wh2-act"><button class="btn-acc small" data-a="take" data-id="'+id+'"'+(q<=mn?' disabled title="'+(mn?'Poslední kus musí ve skladu zůstat':'Není co vzít')+'"':'')+'>⬇ VZÍT</button>'+
     '<button class="btn-acc small" data-a="put" data-id="'+id+'">⬆ VLOŽIT</button>'+
     (adm?'<button class="btn-micro" data-a="edit" data-id="'+id+'" title="Upravit">✎</button>':'')+'</div></div>';
 }
@@ -9409,14 +9410,14 @@ var sel=id?'':'<div class="field-group"><label class="fl">POLOŽKA</label>'+
   function item(){return cur?get(cur):null;}
   function paintInfo(){
     var it=item();
-    info.innerHTML=it?'<img src="'+esc(imgSrc(it.img))+'" alt="" onerror="this.style.display=\'none\'"/><div><b>'+esc(it.name)+'</b><small>Na skladu: '+(+it.qty||0)+' ks'+(take?' · lze vzít max. '+Math.max(0,(+it.qty||0)-1):'')+'</small></div>':'<div><small>Vyber položku ze seznamu.</small></div>';
+    info.innerHTML=it?'<img src="'+esc(imgSrc(it.img))+'" alt="" onerror="this.style.display=\'none\'"/><div><b>'+esc(it.name)+'</b><small>Na skladu: '+(+it.qty||0)+' ks'+(take?' · lze vzít max. '+Math.max(0,(+it.qty||0)-keepOf(it)):'')+'</small></div>':'<div><small>Vyber položku ze seznamu.</small></div>';
   }
   paintInfo();
    function paintList(){
     if(!listEl)return;
     var q=normS(find.value.trim());
     var arr=items().filter(function(i){return !q||normS(i.name).indexOf(q)!==-1;});
-    if(take)arr=arr.filter(function(i){return (+i.qty||0)>1||i.id===cur;});
+    if(take)arr=arr.filter(function(i){return (+i.qty||0)>keepOf(i)||i.id===cur;});
     listEl.innerHTML=arr.slice(0,60).map(function(i){
       var n=+i.qty||0;
       return '<button type="button" class="wm-it'+(i.id===cur?' on':'')+(n===0?' zero':'')+'" data-id="'+esc(i.id)+'">'+
@@ -9450,7 +9451,7 @@ var sel=id?'':'<div class="field-group"><label class="fl">POLOŽKA</label>'+
   o.q('.wh2-chips').addEventListener('click',function(e){
     var b=e.target.closest('[data-c]');if(!b)return;
     var c=b.getAttribute('data-c'),it=item();
-    if(c==='VŠE')amt.value=it?Math.max(1,(+it.qty||0)-1):1;else amt.value=(parseInt(amt.value)||0)+parseInt(c);
+    if(c==='VŠE')amt.value=it?Math.max(1,(+it.qty||0)-keepOf(it)):1;else amt.value=(parseInt(amt.value)||0)+parseInt(c);
   });
   function submit(){
     err.textContent='';
@@ -9458,7 +9459,8 @@ var sel=id?'':'<div class="field-group"><label class="fl">POLOŽKA</label>'+
     var it=item();if(!it){err.textContent='// POLOŽKA UŽ NEEXISTUJE';return;}
     var n=Math.floor(+amt.value);
     if(!(n>=1)){err.textContent='// ZADEJ MNOŽSTVÍ (min. 1)';return;}
-    if(take&&n>(+it.qty||0)-1){err.textContent='// LZE VZÍT MAX. '+Math.max(0,(+it.qty||0)-1)+' KS — 1 KS MUSÍ VE SKLADU ZŮSTAT';return;}
+    var mx=Math.max(0,(+it.qty||0)-keepOf(it));
+    if(take&&n>mx){err.textContent='// LZE VZÍT MAX. '+mx+' KS'+(keepOf(it)?' — 1 KS MUSÍ VE SKLADU ZŮSTAT':'');return;}
     var jmeno=(o.q('#wm-who').value||'').trim()||m.displayName;
     var ping=pingBox(take?'pk-modal':'ping-dep');
     o.close();move(cur,take?-n:n,jmeno,ping,n);
@@ -9551,6 +9553,7 @@ function openEdit(id){
     fld('KATEGORIE','<select id="we-cat" class="fw">'+catOpts(it.cat)+'</select>')+
     fld('MNOŽSTVÍ (přepíše aktuální stav)','<input type="number" id="we-qty" min="0" value="'+(+it.qty||0)+'"/>')+
     fld('POZNÁMKA','<input type="text" id="we-note" maxlength="120" value="'+esc(it.note||'')+'"/>')+
+    (isBossPos(getMember())?'<div class="iw" style="padding:.4rem .8rem;margin-top:.7rem"><label class="ping-chk"><input type="checkbox" id="we-keep"'+(keepOf(it)?' checked':'')+'/><span>🔒 V SKLADU MUSÍ ZŮSTAT MIN. 1 KS (nastavuje jen Mastermind)</span></label></div>':'')+
     fld('FOTO — URL nebo název souboru','<input type="text" id="we-img" value="'+esc(it.img||'')+'"/>')+
     '<div id="we-err" class="smsg" style="color:var(--red);margin-top:.5rem;min-height:1em"></div>'+
     '<div class="modal-ftr"><button class="btn-acc small" id="we-ok">ULOŽIT</button><button class="btn-danger small" id="we-del">🗑 SMAZAT</button><button class="btn-ghost small" id="we-no">ZRUŠIT</button></div>');
@@ -9558,13 +9561,14 @@ function openEdit(id){
   o.q('#we-no').onclick=o.close;
   o.q('#we-ok').onclick=async function(){
     var name=o.q('#we-name').value.trim().replace(/\s+/g,' '),cat=o.q('#we-cat').value;
-    var qty=Math.max(0,Math.floor(+o.q('#we-qty').value)||0),min=1;
+    var qty=Math.max(0,Math.floor(+o.q('#we-qty').value)||0);
+    var keepNew=isBossPos(getMember())?o.q('#we-keep').checked:(it.keep!==false),min=keepNew?1:0;
     var note=o.q('#we-note').value.trim(),img=o.q('#we-img').value.trim();
     if(!name){err.textContent='// ZADEJ NÁZEV';return;}
     if(items().some(function(i){return i.id!==id&&String(i.name).toLowerCase()===name.toLowerCase();})){err.textContent='// POLOŽKA S TÍMTO NÁZVEM UŽ EXISTUJE';return;}
     o.close();
     var changes=[],before=0,after=0,old={};
-    opt(id,function(x){x.name=name;x.cat=cat;x.qty=qty;x.min=min;x.note=note;x.img=img;});renderBoth();
+    opt(id,function(x){x.name=name;x.cat=cat;x.qty=qty;x.min=min;x.keep=keepNew;x.note=note;x.img=img;});renderBoth();
     var r;
     try{r=await write(id,function(x){
       if(!x||x.del)return false;
@@ -9572,10 +9576,10 @@ function openEdit(id){
       if(x.name!==name)changes.push('název '+x.name+' → '+name);
       if(x.cat!==cat)changes.push('kategorie '+(CAT[x.cat]||x.cat)+' → '+(CAT[cat]||cat));
       if(before!==qty)changes.push('množství '+before+' → '+qty);
-      if((+x.min||0)!==min)changes.push('limit '+(+x.min||0)+' → '+min);
+      if(isBossPos(getMember())&&keepOf(x)!==min)changes.push(min?'pojistka 1 ks zapnuta':'pojistka 1 ks vypnuta');
       if((x.note||'')!==note)changes.push('poznámka');
       if((x.img||'')!==img)changes.push('foto');
-      x.name=name;x.cat=cat;x.qty=qty;x.min=min;x.note=note;x.img=img;after=qty;
+      x.name=name;x.cat=cat;x.qty=qty;x.min=min;x.note=note;x.img=img;after=qty;if(isBossPos(getMember()))x.keep=keepNew;
       if(!isPh(img)){delete x.photoBy;delete x.photoByName;}
       return x;});}
     catch(e){console.error(e);toast('Uložení se nepovedlo','error',4500);renderBoth();return;}
