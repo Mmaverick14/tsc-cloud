@@ -11108,6 +11108,7 @@ var HUBS={
         excuse:'Omluv svou nepřítomnost na akci nebo schůzce. Vedení ji vezme na vědomí nebo zamítne.',
         rules:'Pravidla webu a frakce. Je tu vidět, kdo s nimi už souhlasil.'}},
       {k:'hub_prace',ic:'🧰',n:'PRÁCE A BYZNYS',o:11,items:{
+        garage:'Zakoupená vozidla frakce: SPZ, Full Tuning a VIN.',
         boosting:'Seznam aut k boostingu: tier, cena, lokace, potřebné itemy a fotky.',
         heist:'Napiš report po heistu: kdo jel, kolik se vyloupilo, rozdělení lootu.',
         escape:'Únikové cesty s popisem a fotkami. Hledej podle názvu nebo typu útěku.',
@@ -14207,4 +14208,263 @@ setInterval(function(){
   if(a&&/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName))return;
   try{renderContacts();}catch(e){}
 },92000);
+})();
+
+/* ===== GARÁŽ: evidence vozidel (SPZ, Full Tuning, VIN) — vlož na ÚPLNÝ KONEC tsc.js ===== */
+(function(){
+'use strict';
+var K='garage';
+function $(id){return document.getElementById(id);}
+function arr(a){return Array.isArray(a)?a:[];}
+function list(){return arr(DB.get(K));}
+function normPlate(p){return String(p||'').toUpperCase().replace(/\s+/g,'').trim();}
+function canDel(v){var m=getMember();return !!m&&(isAdmin()||v.byId===m.id);}
+
+if(!SECTIONS.some(function(x){return x.key==='garage';}))SECTIONS.push({key:'garage',label:'Garáž (zakoupená vozidla)'});
+LOG_ICONS.garage='🚗';LOG_LABELS.garage='GARÁŽ';
+if(typeof MENU_GROUPS!=='undefined')MENU_GROUPS.garage='B';
+
+/* atomický zápis (když rxCas z rozsireni.js není, použije se běžný DB.set) */
+function mut(fn){
+  if(typeof window.rxCas==='function')return window.rxCas(K,function(a){return fn(a);});
+  var a=list(),r=fn(a);if(r!==false)DB.set(K,r);
+  return Promise.resolve();
+}
+
+/* ── styl ── */
+if(!$('garCss')){
+  var st=document.createElement('style');st.id='garCss';
+  st.textContent=
+   '.gr-wrap{padding:0 0 2.5rem}'+
+   '.gr-stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:.6rem;margin:1rem 1.2rem}'+
+   '.gr-bar{display:flex;gap:.5rem;flex-wrap:wrap;align-items:center;margin:0 1.2rem .8rem}'+
+   '.gr-bar .wh-search{flex:1;min-width:200px;margin:0}'+
+   '.gr-flt{display:flex;flex-wrap:wrap;gap:2px;margin:0 1.2rem .9rem}'+
+   '.gr-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:.8rem;margin:0 1.2rem}'+
+   '.gr-card{display:flex;flex-direction:column;padding:.7rem;background:var(--card);border:1px solid var(--border);border-radius:10px;transition:border-color .2s,background .2s}'+
+   '.gr-card:hover{border-color:var(--acc-dim);background:var(--surf)}'+
+   '.gr-img{height:130px;display:flex;align-items:center;justify-content:center;background:var(--surf);border:1px solid var(--border);border-radius:8px;overflow:hidden;font-size:2.6rem;margin-bottom:.6rem}'+
+   '.gr-img img{width:100%;height:100%;object-fit:cover;cursor:zoom-in}'+
+   '.gr-nm{font-size:1.15rem;font-weight:700;color:var(--textb);line-height:1.2}'+
+   '.gr-pl{margin-top:.15rem;font:.85rem ui-monospace,Menlo,Consolas,monospace!important;letter-spacing:.14em;color:var(--acc)}'+
+   '.gr-loc{align-self:flex-start;margin:.5rem 0 .2rem;padding:.12rem .6rem;font-size:.72rem;color:var(--text);background:var(--surf);border:1px solid var(--border);border-radius:999px}'+
+   '.gr-badges{display:flex;gap:.35rem;flex-wrap:wrap;margin:.5rem 0}'+
+   '.gr-b{padding:.3rem .65rem;font-size:.72rem;font-weight:700;letter-spacing:.06em;cursor:pointer;border:1px solid var(--border);background:transparent;color:var(--muted);border-radius:6px;transition:all .15s}'+
+   '.gr-b.on{border-color:var(--green);background:color-mix(in srgb,var(--green) 16%,transparent);color:var(--green)}'+
+   '.gr-b.off{border-color:var(--red-dim);color:var(--red)}'+
+   '.gr-b:hover{filter:brightness(1.2)}'+
+   '.gr-note{font-size:.82rem;color:var(--text);line-height:1.4;margin-bottom:.3rem;word-break:break-word}'+
+   '.gr-by{margin-top:auto;padding-top:.3rem;font-size:.7rem;color:var(--muted);letter-spacing:.04em}'+
+   '.gr-act{display:flex;gap:.3rem;margin-top:.5rem}'+
+   '@media(max-width:700px){.gr-stats,.gr-bar,.gr-flt,.gr-grid{margin-left:.7rem;margin-right:.7rem}.gr-grid{grid-template-columns:1fr 1fr;gap:.5rem}.gr-img{height:100px}}'+
+   '@media(max-width:460px){.gr-grid{grid-template-columns:1fr}}';
+  document.head.appendChild(st);
+}
+
+/* ── záložka v menu + obsah ── */
+(function inject(){
+  var nav=document.querySelector('#memberScreen .sb-nav'),main=document.querySelector('#memberScreen .main');
+  if(!nav||!main||$('mt-garage'))return;
+  var b=document.createElement('button');b.className='nb';b.setAttribute('onclick',"mTab('garage',this)");
+  b.innerHTML='<span class="ni">🚗</span><span class="nl">GARÁŽ</span>';
+  var af=nav.querySelector('.nb[onclick*="\'clothing\'"]')||nav.querySelector('.nb[onclick*="\'heist\'"]');
+  if(af)af.insertAdjacentElement('afterend',b);else nav.appendChild(b);
+  main.insertAdjacentHTML('beforeend','<div id="mt-garage" class="mt"><div class="ph"><div class="pt">🚗 // GARÁŽ</div></div><div id="garRoot" class="gr-wrap"></div></div>');
+})();
+
+var F={q:'',flt:'all'},editId=null;
+
+/* ── formulář a rozhraní (postaví se jednou) ── */
+function build(){
+  var root=$('garRoot');root.dataset.built='1';
+  root.innerHTML=
+   '<div id="grStats" class="gr-stats"></div>'+
+   '<div class="form-panel" style="margin:1rem 1.2rem"><div class="fp-title" id="grFT">// PŘIDAT VOZIDLO</div><div class="form-grid">'+
+     '<div class="field-group"><label class="fl">NÁZEV VOZIDLA *</label><div class="iw"><span class="ip">&gt;_</span><input type="text" id="gr-name" maxlength="40" placeholder="např. Surfer"/></div></div>'+
+     '<div class="field-group"><label class="fl">SPZ *</label><div class="iw"><span class="ip">#</span><input type="text" id="gr-plate" maxlength="10" placeholder="např. 638BSB0B" autocomplete="off"/></div></div>'+
+     '<div class="field-group"><label class="fl">LOKACE (nepovinné)</label><div class="iw"><span class="ip">&gt;_</span><input type="text" id="gr-loc" maxlength="40" placeholder="např. Sandy Shores"/></div></div>'+
+     '<div class="field-group"><label class="fl">FOTO — URL (nepovinné)</label><div class="iw"><span class="ip">&gt;_</span><input type="text" id="gr-img" placeholder="https://r2.fivemanage.com/..."/></div></div>'+
+     '<div class="field-group"><label class="fl">FULL TUNING</label><div class="iw" style="padding:.4rem .8rem"><label class="ping-chk"><input type="checkbox" id="gr-tune"/><span>🔧 Vozidlo má Full Tuning</span></label></div></div>'+
+     '<div class="field-group"><label class="fl">VIN</label><div class="iw" style="padding:.4rem .8rem"><label class="ping-chk"><input type="checkbox" id="gr-vin"/><span>🪪 Vozidlo má VIN</span></label></div></div>'+
+     '<div class="field-group fg-full"><label class="fl">POZNÁMKA</label><div class="iw"><span class="ip">&gt;_</span><input type="text" id="gr-note" maxlength="140" placeholder="např. firemní auto, rezerva, na akce…"/></div></div>'+
+   '</div><div class="fp-ftr"><button class="btn-acc small" id="grSave">🚗 PŘIDAT VOZIDLO</button>'+
+     '<button class="btn-ghost small hidden" id="grCancel">ZRUŠIT ÚPRAVU</button>'+
+     '<label class="ping-chk"><input type="checkbox" id="gr-ping"/><span>🔔 Označit Member</span></label><span id="grSt" class="smsg"></span></div></div>'+
+   '<div class="gr-bar"><input type="search" id="grQ" class="wh-search" placeholder="🔍 Hledat SPZ, vozidlo, lokaci nebo poznámku…" autocomplete="off"/></div>'+
+   '<div class="gr-flt" id="grFlt"></div>'+
+   '<div id="grList" class="gr-grid"></div>';
+  $('grSave').onclick=save;
+  $('grCancel').onclick=resetForm;
+  $('grQ').addEventListener('input',function(){F.q=this.value;paintList();});
+  $('gr-plate').addEventListener('input',function(){this.value=this.value.toUpperCase();});
+  $('grFlt').addEventListener('click',function(e){
+    var b=e.target.closest('[data-f]');if(!b)return;
+    F.flt=b.getAttribute('data-f');paintList();
+  });
+  $('grList').addEventListener('click',onCard);
+}
+
+function resetForm(){
+  editId=null;
+  ['gr-name','gr-plate','gr-loc','gr-img','gr-note'].forEach(function(i){$(i).value='';});
+  $('gr-tune').checked=false;$('gr-vin').checked=false;$('gr-ping').checked=false;
+  $('grFT').textContent='// PŘIDAT VOZIDLO';
+  $('grSave').textContent='🚗 PŘIDAT VOZIDLO';
+  $('grCancel').classList.add('hidden');
+}
+
+/* ── uložení (nové i úprava) ── */
+async function save(){
+  var m=getMember(),st=$('grSt');if(!m)return;
+  function err(t){st.style.color='var(--red)';st.textContent=t;}
+  var name=$('gr-name').value.trim().replace(/\s+/g,' '),plate=normPlate($('gr-plate').value);
+  var rec={name:name,plate:plate,loc:$('gr-loc').value.trim(),img:$('gr-img').value.trim(),
+    note:$('gr-note').value.trim(),tune:$('gr-tune').checked,vin:$('gr-vin').checked};
+  if(!name){err('// ZADEJ NÁZEV VOZIDLA');return;}
+  if(!plate){err('// ZADEJ SPZ');return;}
+  var isEdit=!!editId,eid=editId,info={};
+  try{
+    await mut(function(a){
+      if(a.some(function(x){return x.id!==eid&&normPlate(x.plate)===plate;})){info.dup=1;return false;}
+      if(isEdit){
+        var t=a.filter(function(x){return x.id===eid;})[0];
+        if(!t){info.gone=1;return false;}
+        if(!(isAdmin()||t.byId===m.id)){info.perm=1;return false;}
+        Object.assign(t,rec);t.edited=nowStr();
+      }else{
+        a.push(Object.assign({id:uid(),by:m.displayName,byId:m.id,date:nowStr(),ts:Date.now()},rec));
+      }
+      return a.length>500?a.slice(-500):a;
+    });
+  }catch(e){console.error(e);err('// ULOŽENÍ SE NEPOVEDLO, ZKUS TO ZNOVU');return;}
+  if(info.dup){err('// VOZIDLO S TOUTO SPZ UŽ V GARÁŽI JE');return;}
+  if(info.gone){err('// VOZIDLO UŽ NEEXISTUJE');resetForm();return;}
+  if(info.perm){err('// NEMÁŠ OPRÁVNĚNÍ UPRAVIT TOTO VOZIDLO');return;}
+  var ping=pingBox('gr-ping');
+  addLog('garage',m.displayName+(isEdit?' upravil':' přidal')+' vozidlo do garáže: '+name+' ('+plate+').',{
+    extraPing:isEdit?'':ping,
+    embed:rich(isEdit?C_BLUE:C_GREEN,isEdit?'✏️ VOZIDLO UPRAVENO':'🚗 NOVÉ VOZIDLO V GARÁŽI','**'+name+'**'+(rec.note?'\n'+rec.note:''),[
+      ['🔢 SPZ','`'+plate+'`'],['📍 Lokace',rec.loc||'neuvedena'],
+      ['🔧 Full Tuning',rec.tune?'✅ Ano':'❌ Ne'],['🪪 VIN',rec.vin?'✅ Ano':'❌ Ne']],{img:rec.img,by:m.displayName})});
+  resetForm();
+  st.style.color='';st.textContent='// ULOŽENO';setTimeout(function(){st.textContent='';},2000);
+  toast(isEdit?'Vozidlo upraveno ✓':'Vozidlo přidáno do garáže ✓','success');
+  paint(true);
+}
+
+/* ── akce na kartě ── */
+function onCard(e){
+  var im=e.target.closest('.gr-img img');
+  if(im&&typeof boostZoom==='function'){boostZoom(im.src);return;}
+  var b=e.target.closest('[data-g]');if(!b)return;
+  var a=b.getAttribute('data-g'),id=b.getAttribute('data-id');
+  if(a==='tune'||a==='vin')toggle(id,a);
+  else if(a==='edit')load(id);
+  else if(a==='del')del(id);
+}
+async function toggle(id,k){
+  var m=getMember();if(!m)return;
+  var info={};
+  try{
+    await mut(function(a){
+      var t=a.filter(function(x){return x.id===id;})[0];
+      if(!t){info.gone=1;return false;}
+      t[k]=!t[k];t.edited=nowStr();info.v=JSON.parse(JSON.stringify(t));return a;
+    });
+  }catch(e){console.error(e);toast('Uložení se nepovedlo','error');return;}
+  if(info.gone){toast('Vozidlo už neexistuje','error');paint(true);return;}
+  var v=info.v,lab=k==='tune'?'Full Tuning':'VIN',on=!!v[k];
+  addLog('garage',m.displayName+' u vozidla '+v.name+' ('+v.plate+') nastavil '+lab+': '+(on?'ano':'ne')+'.',{
+    embed:rich(on?C_GREEN:C_ORANGE,(k==='tune'?'🔧':'🪪')+' '+lab.toUpperCase()+(on?' — ANO':' — NE'),'**'+v.name+'** (`'+v.plate+'`)',[
+      ['🔧 Full Tuning',v.tune?'✅ Ano':'❌ Ne'],['🪪 VIN',v.vin?'✅ Ano':'❌ Ne']],{img:v.img,by:m.displayName})});
+  toast(lab+': '+(on?'ano ✓':'ne'),'success');
+  paint(true);
+}
+function load(id){
+  var v=list().filter(function(x){return x.id===id;})[0];
+  if(!v||!canDel(v))return;
+  editId=id;
+  $('gr-name').value=v.name||'';$('gr-plate').value=v.plate||'';$('gr-loc').value=v.loc||'';
+  $('gr-img').value=v.img||'';$('gr-note').value=v.note||'';
+  $('gr-tune').checked=!!v.tune;$('gr-vin').checked=!!v.vin;
+  $('grFT').textContent='// UPRAVIT VOZIDLO';
+  $('grSave').textContent='💾 ULOŽIT ZMĚNY';
+  $('grCancel').classList.remove('hidden');
+  $('grFT').scrollIntoView({behavior:'smooth',block:'center'});
+}
+function del(id){
+  var m=getMember(),v=list().filter(function(x){return x.id===id;})[0];
+  if(!m||!v||!canDel(v))return;
+  function go(){
+    mut(function(a){return a.filter(function(x){return x.id!==id;});}).then(function(){
+      addLog('garage',m.displayName+' odebral vozidlo z garáže: '+v.name+' ('+v.plate+').',{noDiscord:true});
+      if(editId===id)resetForm();
+      toast('Vozidlo odebráno','info');paint(true);
+    }).catch(function(e){console.error(e);toast('Smazání se nepovedlo','error');});
+  }
+  if(typeof window.tscDialog==='function')
+    window.tscDialog({title:'⚠ ODEBRAT VOZIDLO?',text:esc(v.name+' — '+v.plate)+'<div class="tsc-sub">Vozidlo zmizí ze seznamu frakční garáže.</div>',ok:'ODEBRAT',danger:true,cancel:'ZRUŠIT'},go);
+  else if(window.confirm('Odebrat vozidlo?'))go();
+}
+
+/* ── vykreslení ── */
+function card(v){
+  var id=esc(v.id),src=v.img?imgSrc(v.img):'';
+  var img=src?'<img src="'+esc(src)+'" alt="" loading="lazy" onerror="this.parentElement.innerHTML=\'🚗\'"/>':'🚗';
+  return '<div class="gr-card"><div class="gr-img">'+img+'</div>'+
+    '<div class="gr-nm">'+esc(v.name)+'</div><div class="gr-pl">'+esc(v.plate)+'</div>'+
+    (v.loc?'<span class="gr-loc">'+esc(v.loc)+'</span>':'')+
+    '<div class="gr-badges">'+
+      '<button type="button" class="gr-b '+(v.tune?'on':'off')+'" data-g="tune" data-id="'+id+'" title="Klikni pro změnu">🔧 FULL TUNING '+(v.tune?'✓':'✗')+'</button>'+
+      '<button type="button" class="gr-b '+(v.vin?'on':'off')+'" data-g="vin" data-id="'+id+'" title="Klikni pro změnu">🪪 VIN '+(v.vin?'✓':'✗')+'</button></div>'+
+    (v.note?'<div class="gr-note">'+esc(v.note)+'</div>':'')+
+    '<div class="gr-by">// '+esc(v.by||'?')+' — '+esc(v.date||'')+'</div>'+
+    (canDel(v)?'<div class="gr-act"><button type="button" class="btn-micro" data-g="edit" data-id="'+id+'">✎ UPRAVIT</button><button type="button" class="btn-micro del" data-g="del" data-id="'+id+'">✕</button></div>':'')+
+  '</div>';
+}
+function statCard(t,v,c){return '<div class="inc-sum-card"><div class="inc-sum-title">'+t+'</div><div class="inc-sum-val '+(c||'acc')+'">'+v+'</div></div>';}
+function paintStats(){
+  var L=list(),noVin=L.filter(function(v){return !v.vin;}).length;
+  var h=statCard('VOZIDEL V GARÁŽI',String(L.length))+
+    statCard('FULL TUNING',L.filter(function(v){return v.tune;}).length+' / '+L.length,'green')+
+    statCard('S VIN',L.filter(function(v){return v.vin;}).length+' / '+L.length,'green')+
+    statCard('BEZ VIN',String(noVin),noVin?'':'green');
+  var el=$('grStats');if(el&&el.dataset.h!==h){el.dataset.h=h;el.innerHTML=h;}
+}
+var FLTS=[['all','VŠE'],['tune','FULL TUNING'],['notune','BEZ TUNINGU'],['vin','S VIN'],['novin','BEZ VIN']];
+function paintFlt(){
+  var h=FLTS.map(function(f){return '<button class="wf'+(F.flt===f[0]?' active':'')+'" data-f="'+f[0]+'">'+f[1]+'</button>';}).join('');
+  var el=$('grFlt');if(el&&el.dataset.h!==h){el.dataset.h=h;el.innerHTML=h;}
+}
+function paintList(){
+  paintFlt();
+  var el=$('grList');if(!el)return;
+  var q=normS((F.q||'').trim());
+  var L=list().slice().sort(function(a,b){return (b.ts||0)-(a.ts||0);}).filter(function(v){
+    if(F.flt==='tune'&&!v.tune)return false;
+    if(F.flt==='notune'&&v.tune)return false;
+    if(F.flt==='vin'&&!v.vin)return false;
+    if(F.flt==='novin'&&v.vin)return false;
+    return !q||normS([v.name,v.plate,v.loc,v.note,v.by].join(' ')).indexOf(q)!==-1;
+  });
+  var h=L.length?L.map(card).join(''):'<div class="empty-s" style="grid-column:1/-1">// '+(list().length?'Nic nenalezeno':'Zatím žádná vozidla — přidej první')+'</div>';
+  if(el.dataset.h!==h){el.dataset.h=h;el.innerHTML=h;}
+}
+function paint(force){
+  var m=getMember(),root=$('garRoot');if(!m||!root)return;
+  if(!root.dataset.built)build();
+  paintStats();
+  var a=document.activeElement;
+  if(!force&&a&&a.id==='grQ')return;
+  paintList();
+}
+
+if(typeof M_RENDER!=='undefined')M_RENDER.garage=function(){paint(false);};
+var _mt=window.mTab;
+window.mTab=function(tab){var r=_mt.apply(this,arguments);if(tab==='garage')paint(true);return r;};
+setInterval(function(){
+  var t=$('mt-garage');
+  if(document.hidden||!getMember()||!t||!t.classList.contains('active'))return;
+  try{paint(false);}catch(e){console.error('garage',e);}
+},1500);
 })();
