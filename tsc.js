@@ -14648,3 +14648,13 @@ setInterval(function(){
   try{paint();}catch(e){console.error('recruit',e);}
 },1500);
 })();
+
+/* ===== NÁBOR: schování původní karty s odkazem a nastavení ===== */
+(function(){
+'use strict';
+if(!document.getElementById('recHideCss')){
+  var st=document.createElement('style');st.id='recHideCss';
+  st.textContent='#recView,#recRoot{display:none!important}';
+  document.head.appendChild(st);
+}
+})();
