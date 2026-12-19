@@ -14468,3 +14468,183 @@ setInterval(function(){
   try{paint(false);}catch(e){console.error('garage',e);}
 },1500);
 })();
+
+/* ===== NÁBOR: pořadí uchazečů + odesílání na Discord ===== */
+(function(){
+'use strict';
+var K='recruit_q',LS='tsc_recq_auto';
+function $(id){return document.getElementById(id);}
+function arr(a){return Array.isArray(a)?a:[];}
+function list(){return arr(DB.get(K));}
+function digits(s){return String(s||'').replace(/\D/g,'');}
+function mut(fn){
+  if(typeof window.rxCas==='function')return window.rxCas(K,function(a){return fn(a);});
+  var a=list(),r=fn(a);if(r!==false)DB.set(K,r);
+  return Promise.resolve();
+}
+
+if(!SECTIONS.some(function(x){return x.key==='recruit';}))
+  SECTIONS.push({key:'recruit',label:'Nábor — pořadí uchazečů (jen vlastní webhook, bez něj se neposílá)'});
+LOG_ICONS.recruit='🤝';LOG_LABELS.recruit='NÁBOR';
+
+/* ── styl ── */
+if(!$('recQCss')){
+  var st=document.createElement('style');st.id='recQCss';
+  st.textContent=
+   '#recQ{margin:1.1rem 1.2rem 0}'+
+   '.rq-row{display:flex;align-items:center;gap:.7rem;flex-wrap:wrap;padding:.65rem .9rem;margin-bottom:1px;background:var(--card);border-left:3px solid var(--acc-dim)}'+
+   '.rq-row.ok{border-left-color:var(--green)}'+
+   '.rq-row .w{flex:1;min-width:220px;color:var(--textb);font-size:.95rem}'+
+   '.rq-row .w small{display:block;color:var(--muted);font-size:.75rem}'+
+   '.rq-row select{background:var(--surf);border:1px solid var(--border);color:var(--textb);padding:.35rem;color-scheme:dark}'+
+   '.rq-prev{margin:.6rem 0;padding:.7rem .9rem;background:#2b2d31;border-left:4px solid var(--acc);border-radius:6px;color:#dbdee1;font-size:.88rem;line-height:1.5;white-space:pre-wrap;font-family:system-ui,Segoe UI,sans-serif!important}'+
+   '.rq-prev b{color:#fff}'+
+   '@media(max-width:700px){#recQ{margin:.8rem .7rem 0}}';
+  document.head.appendChild(st);
+}
+
+/* ── Discord zpráva (podle vzoru) ── */
+function stText(s){return s==='ok'?'Přijat':'Čeká';}
+function lineOf(x){
+  return '• '+x.name+' - tel. '+x.phone+' - '+stText(x.status)+
+    (x.ticket?' · 🎫 <#'+x.ticket+'>':'')+(x.dc?' · <@'+x.dc+'>':'');
+}
+function embedOf(by){
+  var L=list(),wait=L.some(function(x){return x.status!=='ok';});
+  var fields=[{name:'Vzor záznamu:',value:'`Jméno Příjmení - tel. (444) 555-0000 - Čeká / Přijat`',inline:false}];
+  if(!L.length)fields.push({name:'Aktuální pořadí:',value:'*Zatím nikdo v pořadí.*',inline:false});
+  else splitText(L.map(lineOf).join('\n'),1000).forEach(function(p,i){
+    fields.push({name:i===0?'Aktuální pořadí:':'\u200b',value:p,inline:false});
+  });
+  return {
+    author:{name:'TSC | Nábor'},
+    description:'Seznam uchazečů, kteří prošli prvním sítem a čekají na osobní setkání. Konkrétní čas ani místo se zde **neřeší**, domlouvá se až přímo žádosti.',
+    color:wait?0xe67e22:0x2ecc71,
+    fields:fields,
+    footer:{text:(by?by+' • ':'')+nowStr()},
+    timestamp:new Date().toISOString()
+  };
+}
+function hookOk(silent){
+  var s=DB.get('settings')||{},sec=(s.sections||{}).recruit||{};
+  if(sec.on===false){if(!silent)toast('Sekce „Nábor“ je v Nastavení vypnutá','error',4500);return false;}
+  if(!(sec.url||'').trim()){if(!silent)toast('Nastav webhook sekce „Nábor“ (Nastavení → Discord po sekcích)','error',5000);return false;}
+  return true;
+}
+function send(manual,ping){
+  var m=getMember();if(!m)return;
+  if(!hookOk(!manual))return;
+  addLog('recruit',m.displayName+' odeslal pořadí uchazečů na Discord ('+list().length+').',{private:true,extraPing:ping||'',embed:embedOf(m.displayName)});
+  if(manual)toast('Pořadí odesláno na Discord ✓','success');
+}
+function autoOn(){try{return localStorage.getItem(LS)!=='0';}catch(e){return true;}}
+
+/* ── panel ── */
+function build(){
+  var host=$('at-nabor'),root=$('recRoot');
+  if(!host||!root||$('recQ'))return;
+  var p=document.createElement('div');p.id='recQ';
+  p.innerHTML=
+   '<div class="form-panel" style="margin:0 0 1rem"><div class="fp-title">// POŘADÍ UCHAZEČŮ (PŘIDAT ZÁZNAM)</div><div class="form-grid">'+
+     '<div class="field-group"><label class="fl">JMÉNO A PŘÍJMENÍ *</label><div class="iw"><span class="ip">&gt;_</span><input type="text" id="rq-name" maxlength="60" placeholder="Jméno Příjmení"/></div></div>'+
+     '<div class="field-group"><label class="fl">TELEFON *</label><div class="iw"><span class="ip">&gt;_</span><input type="text" id="rq-phone" value="()" inputmode="tel" placeholder="(444) 555-0000"/></div></div>'+
+     '<div class="field-group"><label class="fl">STATUS</label><div class="iw"><span class="ip">&gt;_</span><select id="rq-status"><option value="wait">Čeká</option><option value="ok">Přijat</option></select></div></div>'+
+     '<div class="field-group"><label class="fl">DISCORD ID UCHAZEČE (nepovinné)</label><div class="iw"><span class="ip">@</span><input type="text" id="rq-dc" placeholder="123456789012345678"/></div></div>'+
+     '<div class="field-group fg-full"><label class="fl">DISCORD ID TICKETU (kanálu) — ukáže, jaký ticket uchazeč má</label><div class="iw"><span class="ip">#</span><input type="text" id="rq-ticket" placeholder="ID ticket kanálu (pravý klik na kanál → Kopírovat ID)"/></div></div>'+
+   '</div><div class="fp-ftr"><button type="button" class="btn-acc small" id="rqAdd">+ PŘIDAT DO POŘADÍ</button>'+
+     '<label class="ping-chk"><input type="checkbox" id="rq-auto"/><span>📤 Po každé změně poslat aktualizované pořadí na Discord</span></label>'+
+     '<label class="ping-chk"><input type="checkbox" id="rq-ping"/><span>🔔 Označit uchazeče (má-li Discord ID)</span></label>'+
+     '<span id="rqSt" class="smsg"></span></div></div>'+
+   '<div class="sh" style="margin-top:0">// AKTUÁLNÍ POŘADÍ</div><div id="rqList"></div>'+
+   '<div class="fp-ftr" style="margin:.8rem 0"><button type="button" class="btn-ghost small" id="rqSend">📤 ODESLAT POŘADÍ NA DISCORD</button></div>'+
+   '<div class="fl" style="margin:.4rem 0">NÁHLED ZPRÁVY</div><div id="rqPrev" class="rq-prev"></div>';
+  host.insertBefore(p,root);
+  if(typeof phoneMask==='function')phoneMask($('rq-phone'));
+  $('rq-auto').checked=autoOn();
+  $('rq-auto').onchange=function(){try{localStorage.setItem(LS,this.checked?'1':'0');}catch(e){}};
+  $('rqAdd').onclick=add;
+  $('rqSend').onclick=function(){send(true);};
+  p.addEventListener('click',function(e){
+    var b=e.target.closest('[data-rq]');if(!b)return;
+    if(b.getAttribute('data-rq')==='del')del(b.getAttribute('data-id'));
+  });
+  p.addEventListener('change',function(e){
+    var s=e.target.closest('select[data-rqs]');if(s)setStatus(s.getAttribute('data-rqs'),s.value);
+  });
+}
+
+async function add(){
+  var m=getMember(),st=$('rqSt');
+  if(!m||!isAdmin()){toast('Nábor smí upravovat jen admin','error');return;}
+  function err(t){st.style.color='var(--red)';st.textContent=t;}
+  var name=$('rq-name').value.trim().replace(/\s+/g,' '),ph=digits($('rq-phone').value);
+  if(!name){err('// ZADEJ JMÉNO A PŘÍJMENÍ');return;}
+  if(ph.length<4){err('// ZADEJ TELEFON');return;}
+  var dc=digits($('rq-dc').value),tk=digits($('rq-ticket').value);
+  if($('rq-dc').value.trim()&&dc.length<5){err('// DISCORD ID UCHAZEČE JE NEPLATNÉ');return;}
+  if($('rq-ticket').value.trim()&&tk.length<5){err('// DISCORD ID TICKETU JE NEPLATNÉ');return;}
+  var rec={id:uid(),name:name,phone:phoneFmt(ph),status:$('rq-status').value==='ok'?'ok':'wait',dc:dc,ticket:tk,by:m.displayName,date:nowStr(),ts:Date.now()};
+  try{await mut(function(a){a.push(rec);return a.length>300?a.slice(-300):a;});}
+  catch(e){console.error(e);err('// ULOŽENÍ SE NEPOVEDLO');return;}
+  var ping=$('rq-ping').checked&&dc?'<@'+dc+'>':'';
+  ['rq-name','rq-dc','rq-ticket'].forEach(function(i){$(i).value='';});
+  $('rq-phone').value='()';$('rq-status').value='wait';$('rq-ping').checked=false;
+  st.style.color='';st.textContent='// PŘIDÁNO';setTimeout(function(){st.textContent='';},2000);
+  toast(name+' přidán do pořadí ✓','success');
+  paint();
+  if($('rq-auto').checked)send(false,ping);
+}
+async function setStatus(id,val){
+  var m=getMember();if(!m||!isAdmin())return;
+  var info={};
+  try{await mut(function(a){var t=a.filter(function(x){return x.id===id;})[0];if(!t){return false;}t.status=val==='ok'?'ok':'wait';info.n=t.name;return a;});}
+  catch(e){console.error(e);toast('Uložení se nepovedlo','error');return;}
+  if(!info.n)return;
+  toast(info.n+': '+stText(val),'success');paint();
+  if(autoOn())send(false);
+}
+function del(id){
+  var m=getMember(),x=list().filter(function(y){return y.id===id;})[0];
+  if(!m||!isAdmin()||!x)return;
+  function go(){
+    mut(function(a){return a.filter(function(y){return y.id!==id;});}).then(function(){
+      addLog('recruit',m.displayName+' odebral uchazeče z pořadí: '+x.name+'.',{noDiscord:true});
+      toast('Odebráno z pořadí','info');paint();
+      if(autoOn())send(false);
+    }).catch(function(e){console.error(e);toast('Smazání se nepovedlo','error');});
+  }
+  if(typeof window.tscDialog==='function')window.tscDialog({title:'⚠ ODEBRAT Z POŘADÍ?',text:esc(x.name),ok:'ODEBRAT',danger:true,cancel:'ZRUŠIT'},go);
+  else if(window.confirm('Odebrat z pořadí?'))go();
+}
+
+function previewHtml(){
+  var L=list();
+  return 'Seznam uchazečů, kteří prošli prvním sítem a čekají na osobní setkání. Konkrétní čas ani místo se zde <b>neřeší</b>, domlouvá se až přímo žádosti.\n\n'+
+    '<b>Vzor záznamu:</b>\n<code>Jméno Příjmení - tel. (444) 555-0000 - Čeká / Přijat</code>\n\n<b>Aktuální pořadí:</b>\n'+
+    (L.length?L.map(function(x){return esc(lineOf(x).replace(/<#(\d+)>/g,'#ticket-$1').replace(/<@(\d+)>/g,'@$1')).replace(/<br>/g,'');}).join('\n'):'<i>Zatím nikdo v pořadí.</i>');
+}
+function paint(){
+  var m=getMember();if(!m||!isAdmin())return;
+  build();
+  var el=$('rqList');if(!el)return;
+  var L=list();
+  var h=L.length?L.map(function(x,i){
+    return '<div class="rq-row'+(x.status==='ok'?' ok':'')+'"><span class="w"><b>'+(i+1)+'. '+esc(x.name)+'</b> — tel. '+esc(x.phone)+
+      '<small>'+(x.ticket?'🎫 ticket ID '+esc(x.ticket)+' · ':'')+(x.dc?'DC ID '+esc(x.dc)+' · ':'')+esc(x.date)+' · '+esc(x.by||'')+'</small></span>'+
+      '<select data-rqs="'+esc(x.id)+'"><option value="wait"'+(x.status!=='ok'?' selected':'')+'>Čeká</option><option value="ok"'+(x.status==='ok'?' selected':'')+'>Přijat</option></select>'+
+      '<button type="button" class="btn-micro del" data-rq="del" data-id="'+esc(x.id)+'">✕</button></div>';
+  }).join(''):'<div class="empty-s">// Zatím nikdo v pořadí</div>';
+  if(el.dataset.h!==h&&!el.contains(document.activeElement)){el.dataset.h=h;el.innerHTML=h;}
+  var pv=$('rqPrev'),ph=previewHtml();
+  if(pv&&pv.dataset.h!==ph){pv.dataset.h=ph;pv.innerHTML=ph;}
+}
+
+if(typeof A_RENDER!=='undefined'){var _o=A_RENDER.nabor;A_RENDER.nabor=function(){if(_o)_o();paint();};}
+var _at=window.aTab;
+window.aTab=function(tab){var r=_at.apply(this,arguments);if(tab==='nabor')paint();return r;};
+setInterval(function(){
+  var t=$('at-nabor');
+  if(document.hidden||!getMember()||!t||!t.classList.contains('active'))return;
+  try{paint();}catch(e){console.error('recruit',e);}
+},1500);
+})();
