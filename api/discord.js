@@ -76,6 +76,7 @@ async function handler(req, res) {
   const time = String(b.time || '').slice(0, 40);
   const text = '`' + time + '` ' + msg;
   const img = /^https?:\/\/[^\s"'<>]+$/i.test(String(o.img || '')) ? String(o.img) : '';
+  const editId = /^\d{5,25}$/.test(String(o.editId || '')) ? String(o.editId) : '';
   const body = { username: String(s.webhookName || 'Frakce LOG').slice(0, 80), allowed_mentions: { parse: ['roles', 'everyone', 'users'] } };
 
   if (isEmbed(o.embed)) {
@@ -94,17 +95,18 @@ async function handler(req, res) {
   }
 
   try {
-    let d = await postHook(url, body);
-    /* rate limit Discordu: jednou počkat a zkusit znovu */
-    if (d.status === 429) {
-      let wait = 1000;
-      try {
-        const j = await d.json();
-        wait = Math.min(Math.ceil((Number(j.retry_after) || 1) * 1000), 4000);
-      } catch (e) {}
-      await new Promise((ok) => setTimeout(ok, wait));
-      d = await postHook(url, body);
+    let d = null;
+    let edited = false;
+    if (editId) {
+      /* úprava existující zprávy (PATCH nepřijímá username) */
+      const eb = { ...body };
+      delete eb.username;
+      eb.content = eb.content || '';
+      d = await withRetry(() => hookReq(url, 'PATCH', eb, editId));
+      if (d.status === 404) d = null; /* zpráva už neexistuje → pošle se nová */
+      else edited = true;
     }
+    if (!d) d = await withRetry(() => hookReq(url, 'POST', body));
     if (!d.ok) {
       let detail = '';
       try { detail = (await d.text()).slice(0, 300); } catch (e) {}
@@ -112,15 +114,33 @@ async function handler(req, res) {
       /* 200, aby klient nehlásil chybu v konzoli; výsledek je v těle odpovědi */
       return res.status(200).json({ ok: false, status: d.status });
     }
-    return res.status(200).json({ ok: true, status: d.status });
+    let j = {};
+    try { j = await d.json(); } catch (e) {}
+    return res.status(200).json({ ok: true, status: d.status, id: j.id ? String(j.id) : '', edited });
   } catch (e) {
     console.error('discord nedostupný', e);
     return res.status(200).json({ ok: false, error: 'Discord nedostupný' });
   }
 }
 
-function postHook(url, body) {
-  return fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+function hookReq(url, method, body, id) {
+  const base = url.split('?')[0].replace(/\/$/, '');
+  const u = method === 'PATCH' ? base + '/messages/' + id : base + '?wait=true';
+  return fetch(u, { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+}
+/* rate limit Discordu: jednou počkat a zkusit znovu */
+async function withRetry(fn) {
+  let d = await fn();
+  if (d.status === 429) {
+    let wait = 1000;
+    try {
+      const j = await d.json();
+      wait = Math.min(Math.ceil((Number(j.retry_after) || 1) * 1000), 4000);
+    } catch (e) {}
+    await new Promise((ok) => setTimeout(ok, wait));
+    d = await fn();
+  }
+  return d;
 }
 
 module.exports = async (req, res) => {
